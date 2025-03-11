@@ -15,21 +15,105 @@ import cv2
 import numpy as np
 import time
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QLabel,
-                            QPushButton, QVBoxLayout, QHBoxLayout, QGridLayout,
-                            QFileDialog, QComboBox, QSlider, QGroupBox,
-                            QCheckBox, QSpinBox, QDoubleSpinBox, QTabWidget,
-                            QTableWidget, QTableWidgetItem, QHeaderView, QStatusBar,
-                            QDockWidget, QMessageBox, QProgressBar)
+                             QPushButton, QVBoxLayout, QHBoxLayout, QGridLayout,
+                             QFileDialog, QComboBox, QSlider, QGroupBox,
+                             QCheckBox, QSpinBox, QDoubleSpinBox, QTabWidget,
+                             QTableWidget, QTableWidgetItem, QHeaderView, QStatusBar,
+                             QDockWidget, QMessageBox, QProgressBar)
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QThread, QSize
 from PyQt6.QtGui import QImage, QPixmap, QIcon, QFont, QAction
-from PyQt6.QtWidgets import QProgressBar, QHBoxLayout, QVBoxLayout, QLabel, QWidget
-from PyQt6.QtCore import QTimer
-from src.modules.system_monitor import SystemMonitor
 
-# Instead of real system, we use stubs for interface demonstration
-# In the full version, these classes will be replaced with actual implementations
+
+# Simple system monitor for demonstration
+class SystemMonitor:
+    """Monitors system resources (CPU, RAM, GPU)"""
+
+    def __init__(self):
+        """Initialize system monitor"""
+        # Try to import psutil for CPU and RAM monitoring
+        try:
+            import psutil
+            self.psutil_available = True
+        except ImportError:
+            self.psutil_available = False
+            print("psutil module not found. CPU and RAM monitoring will be simulated.")
+
+        # Try to import GPUtil for GPU monitoring
+        try:
+            import GPUtil
+            self.gpus = GPUtil.getGPUs()
+            self.gpu_available = len(self.gpus) > 0
+        except ImportError:
+            self.gpu_available = False
+            print("GPUtil module not found. GPU monitoring will be disabled.")
+        except Exception as e:
+            self.gpu_available = False
+            print(f"Error initializing GPU monitoring: {e}")
+
+    def get_cpu_usage(self):
+        """Get CPU usage in percentage"""
+        if self.psutil_available:
+            try:
+                import psutil
+                return psutil.cpu_percent(interval=0.1)
+            except Exception as e:
+                print(f"Error getting CPU usage: {e}")
+
+        # Simulated CPU usage if psutil is not available
+        return np.random.randint(10, 90)
+
+    def get_memory_usage(self):
+        """Get RAM usage in percentage"""
+        if self.psutil_available:
+            try:
+                import psutil
+                return psutil.virtual_memory().percent
+            except Exception as e:
+                print(f"Error getting memory usage: {e}")
+
+        # Simulated RAM usage if psutil is not available
+        return np.random.randint(30, 80)
+
+    def get_gpu_usage(self):
+        """Get GPU usage in percentage"""
+        if not self.gpu_available:
+            return 0
+
+        try:
+            import GPUtil
+            GPUtil.getGPUs()  # Refresh GPU information
+            return self.gpus[0].load * 100
+        except Exception as e:
+            print(f"Error getting GPU usage: {e}")
+            return 0
+
+    def get_gpu_memory(self):
+        """Get GPU memory usage in percentage"""
+        if not self.gpu_available:
+            return 0
+
+        try:
+            import GPUtil
+            GPUtil.getGPUs()  # Refresh GPU information
+            return self.gpus[0].memoryUtil * 100
+        except Exception as e:
+            print(f"Error getting GPU memory usage: {e}")
+            return 0
+
+    def get_all_metrics(self):
+        """Get all system metrics"""
+        return {
+            'cpu': self.get_cpu_usage(),
+            'ram': self.get_memory_usage(),
+            'gpu': self.get_gpu_usage(),
+            'gpu_memory': self.get_gpu_memory()
+        }
+
+
+# Stub for object detection system (replace with real detector in production)
 class DummyDetector:
     """Stub for object detection system"""
+
     def __init__(self):
         # Updated classes according to requirements
         self.classes = ["Танк", "БТР/БМП", "Авто", "Людина"]
@@ -61,6 +145,7 @@ class DummyDetector:
 
         return detections
 
+
 class VideoThread(QThread):
     """Thread for video processing"""
     update_frame = pyqtSignal(np.ndarray, list)
@@ -70,7 +155,7 @@ class VideoThread(QThread):
         super().__init__(parent)
         self.running = False
         self.source = 0  # Default - camera
-        self.detector = DummyDetector()
+        self.detector = DummyDetector()  # Replace with YOLODetector in production
         self.fps = 0
         self.process_enabled = True
 
@@ -134,8 +219,10 @@ class VideoThread(QThread):
 
         cap.release()
 
+
 class MainWindow(QMainWindow):
     """Main application window"""
+
     def __init__(self):
         super().__init__()
 
@@ -144,21 +231,10 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1000, 700)
 
         # Initialize variables
-        self.video_thread = VideoThread()
-        self.video_thread.update_frame.connect(self.update_frame)
-        self.video_thread.update_fps.connect(self.update_fps)
         self.current_frame = None
         self.class_counts = {}
 
-        # Create UI
-        self.init_ui()
-
-        # Start default video source (webcam)
-        self.start_video()
-
-    def init_ui(self):
-        """Initialize user interface"""
-        # Create central widget
+        # Create UI elements
         self.central_widget = QWidget(self)
         self.setCentralWidget(self.central_widget)
 
@@ -170,37 +246,49 @@ class MainWindow(QMainWindow):
         self.display_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.display_label.setStyleSheet("background-color: black;")
         self.display_label.setMinimumSize(640, 480)
+        main_layout.addWidget(self.display_label)
+
+        # Initialize system monitor
+        self.system_monitor = SystemMonitor()
+
+        # Initialize video thread
+        self.video_thread = VideoThread()
 
         # Create toolbar
         self.create_toolbar()
 
-        # Create settings sidebar
+        # Create settings panel
         self.create_settings_panel()
 
         # Create statistics panel
         self.create_stats_panel()
 
+        # Create resource monitor panel
+        self.create_resource_monitor()
+
         # Status bar
         self.statusBar = QStatusBar()
         self.setStatusBar(self.statusBar)
 
-        # FPS counter and progress bar in status bar
+        # FPS counter in status bar
         self.fps_label = QLabel("FPS: 0")
         self.statusBar.addPermanentWidget(self.fps_label)
 
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setFixedWidth(150)
-        self.progress_bar.setRange(0, 100)
-        self.progress_bar.setValue(0)
-        self.statusBar.addPermanentWidget(self.progress_bar)
+        # Connect signals
+        self.video_thread.update_frame.connect(self.update_frame)
+        self.video_thread.update_fps.connect(self.update_fps)
 
-        # Add elements to main layout
-        main_layout.addWidget(self.display_label)
-
-        # Timer for statistics update
+        # Timers
         self.stats_timer = QTimer(self)
         self.stats_timer.timeout.connect(self.update_statistics)
         self.stats_timer.start(1000)  # Update every second
+
+        self.resource_timer = QTimer(self)
+        self.resource_timer.timeout.connect(self.update_resources)
+        self.resource_timer.start(1000)  # Update every second
+
+        # Start video
+        self.start_video()
 
     def create_toolbar(self):
         """Create main toolbar"""
@@ -255,7 +343,7 @@ class MainWindow(QMainWindow):
         self.confidence_value = QLabel("0.25")
         detection_layout.addWidget(self.confidence_value, 0, 2)
         self.confidence_slider.valueChanged.connect(
-            lambda v: self.confidence_value.setText(f"{v/100:.2f}")
+            lambda v: self.confidence_value.setText(f"{v / 100:.2f}")
         )
 
         # IoU threshold
@@ -267,7 +355,7 @@ class MainWindow(QMainWindow):
         self.iou_value = QLabel("0.45")
         detection_layout.addWidget(self.iou_value, 1, 2)
         self.iou_slider.valueChanged.connect(
-            lambda v: self.iou_value.setText(f"{v/100:.2f}")
+            lambda v: self.iou_value.setText(f"{v / 100:.2f}")
         )
 
         # Model selection
@@ -322,8 +410,8 @@ class MainWindow(QMainWindow):
         # Create dock widget for statistics
         self.stats_dock = QDockWidget("Статистика", self)
         self.stats_dock.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea |
-                                       Qt.DockWidgetArea.LeftDockWidgetArea |
-                                       Qt.DockWidgetArea.BottomDockWidgetArea)
+                                        Qt.DockWidgetArea.LeftDockWidgetArea |
+                                        Qt.DockWidgetArea.BottomDockWidgetArea)
 
         # Container for statistics
         stats_container = QWidget()
@@ -342,33 +430,128 @@ class MainWindow(QMainWindow):
         # Add dock to main window
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.stats_dock)
 
-    def open_file(self):
-        """Open video file"""
-        file_path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Відкрити відеофайл",
-            "",
-            "Відеофайли (*.mp4 *.avi *.mov *.mkv);;Всі файли (*)"
-        )
+    def create_resource_monitor(self):
+        """Create system resource monitoring panel"""
+        # Create dock widget for resource monitor
+        self.monitor_dock = QDockWidget("Системні ресурси", self)
+        self.monitor_dock.setAllowedAreas(Qt.DockWidgetArea.TopDockWidgetArea |
+                                          Qt.DockWidgetArea.BottomDockWidgetArea)
 
-        if file_path:
-            self.video_thread.stop()
-            self.video_thread.set_source(file_path)
-            self.start_video()
-            self.statusBar.showMessage(f"Відкрито файл: {file_path}")
+        # Container for resource monitors
+        monitor_container = QWidget()
+        monitor_layout = QVBoxLayout(monitor_container)
 
-    def use_camera(self):
-        """Use camera as video source"""
-        self.video_thread.stop()
-        self.video_thread.set_source(0)  # Camera index
-        self.start_video()
-        self.statusBar.showMessage("Використовується камера")
+        # Create progress bars for each resource
+        resource_layout = QHBoxLayout()
 
-    def start_video(self):
-        """Start video processing"""
-        if not self.video_thread.isRunning():
-            self.video_thread.start()
-            self.statusBar.showMessage("Обробка відео запущена")
+        # CPU Monitor
+        cpu_layout = QVBoxLayout()
+        self.cpu_label = QLabel("CPU: 0%")
+        self.cpu_bar = QProgressBar()
+        self.cpu_bar.setRange(0, 100)
+        self.cpu_bar.setValue(0)
+        cpu_layout.addWidget(self.cpu_label)
+        cpu_layout.addWidget(self.cpu_bar)
+        resource_layout.addLayout(cpu_layout)
+
+        # RAM Monitor
+        ram_layout = QVBoxLayout()
+        self.ram_label = QLabel("RAM: 0%")
+        self.ram_bar = QProgressBar()
+        self.ram_bar.setRange(0, 100)
+        self.ram_bar.setValue(0)
+        ram_layout.addWidget(self.ram_label)
+        ram_layout.addWidget(self.ram_bar)
+        resource_layout.addLayout(ram_layout)
+
+        # GPU Monitor (if available)
+        if self.system_monitor.gpu_available:
+            gpu_layout = QVBoxLayout()
+            self.gpu_label = QLabel("GPU: 0%")
+            self.gpu_bar = QProgressBar()
+            self.gpu_bar.setRange(0, 100)
+            self.gpu_bar.setValue(0)
+            gpu_layout.addWidget(self.gpu_label)
+            gpu_layout.addWidget(self.gpu_bar)
+            resource_layout.addLayout(gpu_layout)
+
+            # GPU Memory Monitor
+            gpu_mem_layout = QVBoxLayout()
+            self.gpu_mem_label = QLabel("GPU RAM: 0%")
+            self.gpu_mem_bar = QProgressBar()
+            self.gpu_mem_bar.setRange(0, 100)
+            self.gpu_mem_bar.setValue(0)
+            gpu_mem_layout.addWidget(self.gpu_mem_label)
+            gpu_mem_layout.addWidget(self.gpu_mem_bar)
+            resource_layout.addLayout(gpu_mem_layout)
+        else:
+            # If GPU is not available, display a message
+            self.gpu_label = QLabel("GPU моніторинг недоступний")
+            resource_layout.addWidget(self.gpu_label)
+
+        monitor_layout.addLayout(resource_layout)
+
+        # Set resource widget in dock
+        self.monitor_dock.setWidget(monitor_container)
+
+        # Add dock to main window
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.monitor_dock)
+
+    def update_resources(self):
+        """Update resource monitors"""
+        metrics = self.system_monitor.get_all_metrics()
+
+        # Update CPU
+        cpu_usage = metrics['cpu']
+        self.cpu_label.setText(f"CPU: {cpu_usage:.1f}%")
+        self.cpu_bar.setValue(int(cpu_usage))
+
+        # Set color based on usage
+        if cpu_usage < 50:
+            self.cpu_bar.setStyleSheet("QProgressBar::chunk { background-color: green; }")
+        elif cpu_usage < 80:
+            self.cpu_bar.setStyleSheet("QProgressBar::chunk { background-color: orange; }")
+        else:
+            self.cpu_bar.setStyleSheet("QProgressBar::chunk { background-color: red; }")
+
+        # Update RAM
+        ram_usage = metrics['ram']
+        self.ram_label.setText(f"RAM: {ram_usage:.1f}%")
+        self.ram_bar.setValue(int(ram_usage))
+
+        # Set color based on usage
+        if ram_usage < 50:
+            self.ram_bar.setStyleSheet("QProgressBar::chunk { background-color: green; }")
+        elif ram_usage < 80:
+            self.ram_bar.setStyleSheet("QProgressBar::chunk { background-color: orange; }")
+        else:
+            self.ram_bar.setStyleSheet("QProgressBar::chunk { background-color: red; }")
+
+        # Update GPU if available
+        if self.system_monitor.gpu_available:
+            gpu_usage = metrics['gpu']
+            self.gpu_label.setText(f"GPU: {gpu_usage:.1f}%")
+            self.gpu_bar.setValue(int(gpu_usage))
+
+            # Set color based on usage
+            if gpu_usage < 50:
+                self.gpu_bar.setStyleSheet("QProgressBar::chunk { background-color: green; }")
+            elif gpu_usage < 80:
+                self.gpu_bar.setStyleSheet("QProgressBar::chunk { background-color: orange; }")
+            else:
+                self.gpu_bar.setStyleSheet("QProgressBar::chunk { background-color: red; }")
+
+            gpu_mem = metrics['gpu_memory']
+            self.gpu_mem_label.setText(f"GPU RAM: {gpu_mem:.1f}%")
+            self.gpu_mem_bar.setValue(int(gpu_mem))
+
+            # Set color based on usage
+            if gpu_mem < 50:
+                self.gpu_mem_bar.setStyleSheet("QProgressBar::chunk { background-color: green; }")
+            elif gpu_mem < 80:
+                self.gpu_mem_bar.setStyleSheet("QProgressBar::chunk { background-color: orange; }")
+            else:
+                self.gpu_mem_bar.setStyleSheet("QProgressBar::chunk { background-color: red; }")
 
     def update_frame(self, frame, detections):
         """Update displayed frame with detections"""
@@ -399,10 +582,10 @@ class MainWindow(QMainWindow):
 
                 # Different color for each class - updated for new classes
                 colors = {
-                    "Танк": (0, 0, 255),      # Red
-                    "БТР/БМП": (255, 0, 0),   # Blue
-                    "Авто": (0, 255, 255),    # Yellow
-                    "Людина": (0, 255, 0),    # Green
+                    "Танк": (0, 0, 255),  # Red
+                    "БТР/БМП": (255, 0, 0),  # Blue
+                    "Авто": (0, 255, 255),  # Yellow
+                    "Людина": (0, 255, 0),  # Green
                 }
                 color = colors.get(cls_name, (255, 255, 255))  # Default: white
 
@@ -414,7 +597,7 @@ class MainWindow(QMainWindow):
                     label += f": {confidence:.2f}"
 
                 cv2.putText(frame, label, (x1, y1 - 10),
-                           cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
 
         # Convert OpenCV frame (BGR) to QImage (RGB)
         rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -435,11 +618,6 @@ class MainWindow(QMainWindow):
         """Update FPS display"""
         self.fps_label.setText(f"FPS: {fps:.1f}")
 
-        # Update progress bar to show system load (just for visualization)
-        # In a real system, this would monitor actual resource usage
-        simulated_load = min(100, int(30 + 70 * (1 - min(fps / 30, 1))))
-        self.progress_bar.setValue(simulated_load)
-
     def update_statistics(self):
         """Update statistics display"""
         # Clear table
@@ -451,6 +629,34 @@ class MainWindow(QMainWindow):
             self.stats_table.insertRow(row)
             self.stats_table.setItem(row, 0, QTableWidgetItem(cls))
             self.stats_table.setItem(row, 1, QTableWidgetItem(str(count)))
+
+    def open_file(self):
+        """Open video file"""
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Відкрити відеофайл",
+            "",
+            "Відеофайли (*.mp4 *.avi *.mov *.mkv);;Всі файли (*)"
+        )
+
+        if file_path:
+            self.video_thread.stop()
+            self.video_thread.set_source(file_path)
+            self.start_video()
+            self.statusBar.showMessage(f"Відкрито файл: {file_path}")
+
+    def use_camera(self):
+        """Use camera as video source"""
+        self.video_thread.stop()
+        self.video_thread.set_source(0)  # Camera index
+        self.start_video()
+        self.statusBar.showMessage("Використовується камера")
+
+    def start_video(self):
+        """Start video processing"""
+        if not self.video_thread.isRunning():
+            self.video_thread.start()
+            self.statusBar.showMessage("Обробка відео запущена")
 
     def toggle_processing(self):
         """Toggle object detection processing"""
@@ -488,6 +694,11 @@ class MainWindow(QMainWindow):
         """Handle window close event"""
         # Stop video thread
         self.video_thread.stop()
+
+        # Stop timers
+        self.stats_timer.stop()
+        self.resource_timer.stop()
+
         event.accept()
 
 
@@ -500,4 +711,4 @@ if __name__ == "__main__":
     window = MainWindow()
     window.show()
 
-    sys.exit(app.exec())  # Note: in PyQt6, exec() doesn't need parentheses
+    sys.exit(app.exec())
