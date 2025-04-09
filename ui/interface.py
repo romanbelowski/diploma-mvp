@@ -22,97 +22,12 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QLabel,
                              QDockWidget, QMessageBox, QProgressBar)
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QThread, QSize
 from PyQt6.QtGui import QImage, QPixmap, QIcon, QFont, QAction
+from core.system_monitor import SystemMonitor
 
 
-# Simple system monitor for demonstration
-class SystemMonitor:
-    """Monitors system resources (CPU, RAM, GPU)"""
-
-    def __init__(self):
-        """Initialize system monitor"""
-        # Try to import psutil for CPU and RAM monitoring
-        try:
-            import psutil
-            self.psutil_available = True
-        except ImportError:
-            self.psutil_available = False
-            print("psutil module not found. CPU and RAM monitoring will be simulated.")
-
-        # Try to import GPUtil for GPU monitoring
-        try:
-            import GPUtil
-            self.gpus = GPUtil.getGPUs()
-            self.gpu_available = len(self.gpus) > 0
-        except ImportError:
-            self.gpu_available = False
-            print("GPUtil module not found. GPU monitoring will be disabled.")
-        except Exception as e:
-            self.gpu_available = False
-            print(f"Error initializing GPU monitoring: {e}")
-
-    def get_cpu_usage(self):
-        """Get CPU usage in percentage"""
-        if self.psutil_available:
-            try:
-                import psutil
-                return psutil.cpu_percent(interval=0.1)
-            except Exception as e:
-                print(f"Error getting CPU usage: {e}")
-
-        # Simulated CPU usage if psutil is not available
-        return np.random.randint(10, 90)
-
-    def get_memory_usage(self):
-        """Get RAM usage in percentage"""
-        if self.psutil_available:
-            try:
-                import psutil
-                return psutil.virtual_memory().percent
-            except Exception as e:
-                print(f"Error getting memory usage: {e}")
-
-        # Simulated RAM usage if psutil is not available
-        return np.random.randint(30, 80)
-
-    def get_gpu_usage(self):
-        """Get GPU usage in percentage"""
-        if not self.gpu_available:
-            return 0
-
-        try:
-            import GPUtil
-            GPUtil.getGPUs()  # Refresh GPU information
-            return self.gpus[0].load * 100
-        except Exception as e:
-            print(f"Error getting GPU usage: {e}")
-            return 0
-
-    def get_gpu_memory(self):
-        """Get GPU memory usage in percentage"""
-        if not self.gpu_available:
-            return 0
-
-        try:
-            import GPUtil
-            GPUtil.getGPUs()  # Refresh GPU information
-            return self.gpus[0].memoryUtil * 100
-        except Exception as e:
-            print(f"Error getting GPU memory usage: {e}")
-            return 0
-
-    def get_all_metrics(self):
-        """Get all system metrics"""
-        return {
-            'cpu': self.get_cpu_usage(),
-            'ram': self.get_memory_usage(),
-            'gpu': self.get_gpu_usage(),
-            'gpu_memory': self.get_gpu_memory()
-        }
-
-
-# Stub for object detection system (replace with real detector in production)
+# Simple detector for demonstration
 class DummyDetector:
-    """Stub for object detection system"""
+    """Placeholder detector class for demonstration"""
 
     def __init__(self):
         # Updated classes according to requirements
