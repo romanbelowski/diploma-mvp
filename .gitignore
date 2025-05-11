@@ -165,7 +165,79 @@ cython_debug/
 #  be found at https://github.com/github/gitignore/blob/main/Global/JetBrains.gitignore
 #  and can be added to the global gitignore or merged into this file.  For a more nuclear
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
-#.idea/
+.idea/
 
 # PyPI configuration file
 .pypirc
+
+# Project specific ignores
+# ------------------------
+
+# Model files (large binary files)
+*.pt
+*.pth
+*.onnx
+*.engine
+*.trt
+*.tflite
+*.pb
+# Include our specific model files
+!models/my_model.pt
+!models/yolov8m_custom.pt
+
+# Dataset files
+*.jpg
+*.jpeg
+*.png
+*.bmp
+*.tif
+*.tiff
+*.heic
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.MOV
+*.AVI
+*.MP4
+datasets/
+
+# Output directories and results
+results/
+runs/
+weights/
+outputs/
+checkpoints/
+train/
+
+# Log files specific to this project
+*.log
+**/logs/
+events.out.tfevents.*
+
+# Temporary files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.~lock.*
+*.tmp
+*.temp
+
+# Screenshots or images saved during debugging
+screenshot_*.png
+screenshot_*.jpg
+screenrecording_*.mp4
+
+# Local configuration not to be shared
+config_local.yaml
+.VSCodeCounter/
+
+# Cursor editor files
+.cursor/
+.cursorbak/
+
+# Very large generated files
+*.profraw
+*.profraws

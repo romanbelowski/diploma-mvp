@@ -14,6 +14,9 @@ import os
 import cv2
 import numpy as np
 import time
+import torch
+from ultralytics import YOLO
+from pathlib import Path
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QLabel,
                              QPushButton, QVBoxLayout, QHBoxLayout, QGridLayout,
                              QFileDialog, QComboBox, QSlider, QGroupBox,
@@ -25,66 +28,176 @@ from PyQt6.QtGui import QImage, QPixmap, QIcon, QFont, QAction
 from core.system_monitor import SystemMonitor
 
 
-# Simple detector for demonstration
-class DummyDetector:
-    """Placeholder detector class for demonstration"""
+class YOLOv8Detector:
+    """YOLOv8 detector class for real-time object detection"""
 
-    def __init__(self):
-        # Updated classes according to requirements
-        self.classes = ["Танк", "БТР/БМП", "Авто", "Людина"]
+    def __init__(self, model_path: str = "models/my_model.pt"):
+        self.model_path = Path(model_path)
+        if not self.model_path.exists():
+            raise FileNotFoundError(f"Model file not found at {self.model_path}")
+        
+        # Initialize model
+        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        try:
+            self.model = YOLO(self.model_path)
+            print(f"Model loaded successfully on {self.device}")
+        except Exception as e:
+            print(f"Error loading model: {str(e)}")
+            raise
 
+        # Get class names from model
+        self.classes = self.model.names
+        
+    @staticmethod
+    def get_available_models():
+        """Get list of available models in the models directory"""
+        models_dir = Path("models")
+        if not models_dir.exists():
+            return []
+        
+        # Get all .pt files in the models directory
+        model_files = list(models_dir.glob("*.pt"))
+        return [model.stem for model in model_files]  # Return filenames without extension
+
+    def switch_model(self, model_name: str):
+        """Switch to a different model"""
+        try:
+            # Construct model path
+            new_path = Path("models") / f"{model_name}.pt"
+            if not new_path.exists():
+                raise FileNotFoundError(f"Model file not found at {new_path}")
+            
+            # Load new model
+            self.model = YOLO(new_path)
+            self.classes = self.model.names
+            print(f"Switched to model: {model_name}")
+            return True
+            
+        except Exception as e:
+            print(f"Error switching model: {str(e)}")
+            return False
+        
     def detect(self, frame):
-        """Simulate object detection"""
+        """Perform object detection on the frame"""
         if frame is None:
             return []
 
-        # Simulate random detections for demonstration
-        detections = []
-        h, w = frame.shape[:2]
+        try:
+            # Run inference
+            results = self.model(frame, conf=0.25)[0]  # Confidence threshold of 0.25
+            detections = []
 
-        for _ in range(np.random.randint(0, 5)):
-            x1 = np.random.randint(0, w - 100)
-            y1 = np.random.randint(0, h - 100)
-            x2 = x1 + np.random.randint(50, 100)
-            y2 = y1 + np.random.randint(50, 100)
+            # Process results
+            for box in results.boxes:
+                x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
+                conf = float(box.conf[0])
+                cls_id = int(box.cls[0])
+                cls_name = self.classes[cls_id]
 
-            cls_id = np.random.randint(0, len(self.classes))
-            confidence = np.random.uniform(0.3, 0.95)
+                detections.append({
+                    'bbox': (x1, y1, x2, y2),
+                    'class_id': cls_id,
+                    'class_name': cls_name,
+                    'confidence': conf
+                })
 
-            detections.append({
-                'bbox': (x1, y1, x2, y2),
-                'class_id': cls_id,
-                'class_name': self.classes[cls_id],
-                'confidence': confidence
-            })
+            return detections
 
-        return detections
+        except Exception as e:
+            print(f"Error during detection: {str(e)}")
+            return []
 
 
 class VideoThread(QThread):
     """Thread for video processing"""
     update_frame = pyqtSignal(np.ndarray, list)
     update_fps = pyqtSignal(float)
+    error_occurred = pyqtSignal(str)
+    video_ended = pyqtSignal()  # New signal for video end
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.running = False
         self.source = 0  # Default - camera
-        self.detector = DummyDetector()  # Replace with YOLODetector in production
+        self.paused = False
+        self.cap = None
+        try:
+            self.detector = YOLOv8Detector()
+        except Exception as e:
+            self.error_occurred.emit(f"Failed to initialize model: {str(e)}")
+            self.detector = None
         self.fps = 0
         self.process_enabled = True
+        self.total_frames = 0
+        self.current_frame = 0
 
     def set_source(self, source):
         """Set video source"""
         self.source = source
+        # Reset video state
+        self.paused = False
+        self.current_frame = 0
+        if self.cap is not None:
+            self.cap.release()
+        self.cap = None
 
     def stop(self):
         """Stop the thread"""
         self.running = False
+        if self.cap is not None:
+            self.cap.release()
         self.wait()
+
+    def pause(self):
+        """Pause video playback"""
+        self.paused = True
+
+    def resume(self):
+        """Resume video playback"""
+        self.paused = False
+
+    def next_frame(self):
+        """Move to next frame"""
+        if self.cap is not None and self.paused:
+            ret, frame = self.cap.read()
+            if ret:
+                self.current_frame += 1
+                self.process_frame(frame)
+            else:
+                self.video_ended.emit()
+
+    def prev_frame(self):
+        """Move to previous frame"""
+        if self.cap is not None and self.paused and self.current_frame > 0:
+            self.current_frame -= 1
+            self.cap.set(cv2.CAP_PROP_POS_FRAMES, self.current_frame)
+            ret, frame = self.cap.read()
+            if ret:
+                self.process_frame(frame)
+
+    def process_frame(self, frame):
+        """Process a single frame"""
+        if frame is None:
+            return
+
+        # Object detection (if enabled)
+        detections = []
+        if self.process_enabled:
+            try:
+                detections = self.detector.detect(frame)
+            except Exception as e:
+                self.error_occurred.emit(f"Detection error: {str(e)}")
+                return
+
+        # Update UI
+        self.update_frame.emit(frame, detections)
 
     def run(self):
         """Main video processing loop"""
+        if self.detector is None:
+            self.error_occurred.emit("Detector not initialized properly")
+            return
+
         # Try to convert source to number (for camera index)
         try:
             source = int(self.source)
@@ -92,47 +205,58 @@ class VideoThread(QThread):
             source = self.source
 
         # Open video stream
-        cap = cv2.VideoCapture(source)
-        if not cap.isOpened():
-            print(f"Error: Could not open video source {source}")
+        self.cap = cv2.VideoCapture(source)
+        if not self.cap.isOpened():
+            self.error_occurred.emit(f"Error: Could not open video source {source}")
             return
+
+        # Get total frames for video files
+        if isinstance(source, str):
+            self.total_frames = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        else:
+            self.total_frames = 0  # Camera has no total frame count
 
         self.running = True
         frames_count = 0
         start_time = cv2.getTickCount()
 
         while self.running:
-            ret, frame = cap.read()
-            if not ret:
-                # For files: return to the beginning
-                if isinstance(self.source, str) and os.path.isfile(self.source):
-                    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-                    continue
-                else:
-                    break
+            if not self.paused:
+                ret, frame = self.cap.read()
+                if not ret:
+                    # For files: return to the beginning
+                    if isinstance(self.source, str) and os.path.isfile(self.source):
+                        self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                        self.current_frame = 0
+                        continue
+                    else:
+                        self.video_ended.emit()
+                        break
 
-            # Object detection (if enabled)
-            detections = []
-            if self.process_enabled:
-                detections = self.detector.detect(frame)
+                self.current_frame += 1
+                self.process_frame(frame)
 
-            # Calculate FPS
-            frames_count += 1
-            if frames_count >= 10:
-                end_time = cv2.getTickCount()
-                elapsed_time = (end_time - start_time) / cv2.getTickFrequency()
-                self.fps = frames_count / elapsed_time
-                self.update_fps.emit(self.fps)
-                frames_count = 0
-                start_time = cv2.getTickCount()
-
-            # Update UI
-            self.update_frame.emit(frame, detections)
+                # Calculate FPS
+                frames_count += 1
+                if frames_count >= 10:
+                    end_time = cv2.getTickCount()
+                    elapsed_time = (end_time - start_time) / cv2.getTickFrequency()
+                    self.fps = frames_count / elapsed_time
+                    self.update_fps.emit(self.fps)
+                    frames_count = 0
+                    start_time = cv2.getTickCount()
 
             # Small delay to reduce CPU load
             self.msleep(15)
 
-        cap.release()
+        if self.cap is not None:
+            self.cap.release()
+
+    def switch_model(self, model_name: str):
+        """Switch the detector's model"""
+        if self.detector is not None:
+            if not self.detector.switch_model(model_name):
+                self.error_occurred.emit(f"Failed to switch to model: {model_name}")
 
 
 class MainWindow(QMainWindow):
@@ -168,6 +292,7 @@ class MainWindow(QMainWindow):
 
         # Initialize video thread
         self.video_thread = VideoThread()
+        self.video_thread.video_ended.connect(self.on_video_ended)  # Connect video end signal
 
         # Create toolbar
         self.create_toolbar()
@@ -192,6 +317,7 @@ class MainWindow(QMainWindow):
         # Connect signals
         self.video_thread.update_frame.connect(self.update_frame)
         self.video_thread.update_fps.connect(self.update_fps)
+        self.video_thread.error_occurred.connect(self.show_error)  # Connect error signal
 
         # Timers
         self.stats_timer = QTimer(self)
@@ -223,7 +349,26 @@ class MainWindow(QMainWindow):
 
         self.toolbar.addSeparator()
 
-        # Start/Stop button
+        # Play/Pause button
+        self.play_pause_action = QAction(QIcon.fromTheme("media-playback-start") or QIcon(), "Пауза", self)
+        self.play_pause_action.triggered.connect(self.toggle_play_pause)
+        self.toolbar.addAction(self.play_pause_action)
+
+        # Previous frame button
+        prev_frame_icon = QIcon.fromTheme("media-skip-backward") or QIcon()
+        self.prev_frame_action = QAction(prev_frame_icon, "Попередній кадр", self)
+        self.prev_frame_action.triggered.connect(self.prev_frame)
+        self.toolbar.addAction(self.prev_frame_action)
+
+        # Next frame button
+        next_frame_icon = QIcon.fromTheme("media-skip-forward") or QIcon()
+        self.next_frame_action = QAction(next_frame_icon, "Наступний кадр", self)
+        self.next_frame_action.triggered.connect(self.next_frame)
+        self.toolbar.addAction(self.next_frame_action)
+
+        self.toolbar.addSeparator()
+
+        # Start/Stop detection button
         play_icon = QIcon.fromTheme("media-playback-start") or QIcon()
         self.start_stop_action = QAction(play_icon, "Старт/Стоп", self)
         self.start_stop_action.triggered.connect(self.toggle_processing)
@@ -276,8 +421,24 @@ class MainWindow(QMainWindow):
         # Model selection
         detection_layout.addWidget(QLabel("Модель:"), 2, 0)
         self.model_combo = QComboBox()
-        self.model_combo.addItems(["YOLOv8n", "YOLOv8s", "YOLOv8m", "YOLOv8l", "YOLOv8x"])
-        self.model_combo.setCurrentIndex(1)  # YOLOv8s by default
+        
+        # Get available models
+        available_models = YOLOv8Detector.get_available_models()
+        if not available_models:
+            self.model_combo.addItem("No models found")
+            self.model_combo.setEnabled(False)
+        else:
+            self.model_combo.addItems(available_models)
+            # Try to set current model to the one being used
+            try:
+                current_model = Path(self.video_thread.detector.model_path).stem
+                index = self.model_combo.findText(current_model)
+                if index >= 0:
+                    self.model_combo.setCurrentIndex(index)
+            except Exception:
+                pass
+                
+        self.model_combo.currentTextChanged.connect(self.on_model_changed)
         detection_layout.addWidget(self.model_combo, 2, 1, 1, 2)
 
         # Set layout for detection settings group
@@ -285,31 +446,35 @@ class MainWindow(QMainWindow):
         settings_layout.addWidget(detection_group)
 
         # Display settings group
-        display_group = QGroupBox("Налаштування відображення")
-        display_layout = QVBoxLayout()
+        self.display_group = QGroupBox("Налаштування відображення")
+        self.display_layout = QVBoxLayout()
 
-        # Checkboxes for object classes - updated to match new classes
+        # Checkboxes for object classes - use raw class names from model
         self.class_checkboxes = {}
-        classes = ["Танк", "БТР/БМП", "Авто", "Людина"]
+        try:
+            # Use the detector from the video thread to get class names
+            classes = list(self.video_thread.detector.classes.values())
+        except Exception:
+            classes = ["tank", "ifv", "car", "person"]  # fallback
 
         for cls in classes:
             checkbox = QCheckBox(cls)
             checkbox.setChecked(True)
-            display_layout.addWidget(checkbox)
+            self.display_layout.addWidget(checkbox)
             self.class_checkboxes[cls] = checkbox
 
         # Display options
         self.show_confidence = QCheckBox("Показувати впевненість")
         self.show_confidence.setChecked(True)
-        display_layout.addWidget(self.show_confidence)
+        self.display_layout.addWidget(self.show_confidence)
 
         self.show_trajectory = QCheckBox("Показувати траєкторії")
         self.show_trajectory.setChecked(True)
-        display_layout.addWidget(self.show_trajectory)
+        self.display_layout.addWidget(self.show_trajectory)
 
         # Set layout for display settings group
-        display_group.setLayout(display_layout)
-        settings_layout.addWidget(display_group)
+        self.display_group.setLayout(self.display_layout)
+        settings_layout.addWidget(self.display_group)
 
         # Add spacer so widgets don't stretch
         settings_layout.addStretch()
@@ -319,6 +484,34 @@ class MainWindow(QMainWindow):
 
         # Add dock to main window
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.settings_dock)
+
+    def on_model_changed(self, model_name: str):
+        """Handle model selection change"""
+        if self.video_thread is not None:
+            self.video_thread.switch_model(model_name)
+            # Update class checkboxes based on new model
+            self.update_class_checkboxes()
+            self.statusBar.showMessage(f"Switched to model: {model_name}")
+
+    def update_class_checkboxes(self):
+        """Update class checkboxes based on current model"""
+        # Clear existing checkboxes
+        for checkbox in self.class_checkboxes.values():
+            checkbox.deleteLater()
+        self.class_checkboxes.clear()
+
+        # Get new class names
+        try:
+            classes = list(self.video_thread.detector.classes.values())
+        except Exception:
+            classes = ["tank", "ifv", "car", "person"]  # fallback
+
+        # Create new checkboxes
+        for cls in classes:
+            checkbox = QCheckBox(cls)
+            checkbox.setChecked(True)
+            self.display_layout.addWidget(checkbox)
+            self.class_checkboxes[cls] = checkbox
 
     def create_stats_panel(self):
         """Create statistics panel"""
@@ -402,7 +595,7 @@ class MainWindow(QMainWindow):
         else:
             # If GPU is not available, display a message
             self.gpu_label = QLabel("GPU моніторинг недоступний")
-            resource_layout.addWidget(self.gpu_label)
+            resource_layout.addLayout(QLayout())
 
         monitor_layout.addLayout(resource_layout)
 
@@ -605,6 +798,13 @@ class MainWindow(QMainWindow):
             cv2.imwrite(file_path, self.current_frame)
             self.statusBar.showMessage(f"Знімок збережено: {file_path}")
 
+    def show_error(self, message: str):
+        """Display error message to user"""
+        QMessageBox.critical(self, "Error", message)
+        # If it's a critical error, disable processing
+        if "Failed to initialize model" in message:
+            self.toggle_processing()
+
     def closeEvent(self, event):
         """Handle window close event"""
         # Stop video thread
@@ -615,6 +815,34 @@ class MainWindow(QMainWindow):
         self.resource_timer.stop()
 
         event.accept()
+
+    def toggle_play_pause(self):
+        """Toggle between play and pause states"""
+        if self.video_thread.paused:
+            self.video_thread.resume()
+            self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-pause") or QIcon())
+            self.play_pause_action.setText("Пауза")
+            self.statusBar.showMessage("Відтворення відео")
+        else:
+            self.video_thread.pause()
+            self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-start") or QIcon())
+            self.play_pause_action.setText("Відтворити")
+            self.statusBar.showMessage("Відео на паузі")
+
+    def on_video_ended(self):
+        """Handle video end"""
+        self.video_thread.pause()
+        self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-start") or QIcon())
+        self.play_pause_action.setText("Відтворити")
+        self.statusBar.showMessage("Відео завершено")
+
+    def prev_frame(self):
+        """Move to previous frame"""
+        self.video_thread.prev_frame()
+
+    def next_frame(self):
+        """Move to next frame"""
+        self.video_thread.next_frame()
 
 
 if __name__ == "__main__":
