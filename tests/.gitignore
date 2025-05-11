@@ -1,0 +1,12 @@
+# Coverage reports
+coverage_report/
+.coverage
+htmlcov/
+
+# Pytest caches
+.pytest_cache/
+__pycache__/
+
+# Generated test files
+*.pyc
+*.pyo 
