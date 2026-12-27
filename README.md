@@ -36,6 +36,32 @@ The system addresses the unique challenges presented by drone-acquired data, inc
 
 See the [Python 3.11 test setup](tests/README.md) to run the suite locally without a GPU or display.
 
+## Desktop GUI
+
+Launch the PyQt6 operator console:
+
+```bash
+python main.py
+# or override config / weights:
+python -m ui.app --config config.yaml --model models/my_model.pt
+```
+
+The interface uses a dark low-glare layout with a video-dominant viewport, color-blind-safe class coding (`car`, `ifv`, `person`, `tank`), live per-class and unique-track legend, first-seen track event log, ISA-101 resource indicators, and a telemetry status bar (state, model/device, frame/time, latency, FPS).
+
+Keyboard shortcuts:
+
+| Key | Action |
+| --- | --- |
+| `O` | Open video file |
+| `C` | Open configured camera |
+| `Space` | Play / pause |
+| `Left` / `Right` | Step previous / next frame (when paused) |
+| `D` | Toggle detection |
+| `T` | Toggle SORT tracking |
+| `L` | Toggle label chips |
+| `S` | Save annotated snapshot to `~/Pictures/diploma-mvp/` |
+| `F` | Toggle fullscreen (`Esc` exits fullscreen or dismisses errors) |
+
 ## Headless CLI
 
 `core/cli.py` runs detection and tracking without the desktop window or a display.
