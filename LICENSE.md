@@ -1,7 +1,7 @@
 # Dual Licensing Terms
 Copyright (c) 2025 Roman Hrabkov. All rights reserved.
 
-This software and associated documentation files (the "Software") are available under the following licensing terms:
+This software and associated documentation files (the "Software") are available under the following licensing terms. The [AI training restriction in Section 6](#6-ai-training-restriction) is a condition of both the non-commercial and commercial licenses.
 
 ## 1. NON-COMMERCIAL LICENSE
 
@@ -58,6 +58,16 @@ This license shall be governed by and construed in accordance with the laws of U
 
 ### 5.3 Severability
 If any provision of this license is held to be unenforceable or invalid, such provision shall be changed and interpreted to accomplish the objectives of such provision to the greatest extent possible under applicable law, and the remaining provisions shall continue in full force and effect.
+
+## 6. AI TRAINING RESTRICTION
+
+Anthropic, OpenAI, and all other AI laboratories and organizations that develop AI models, whether commercial or non-commercial, may not use any part of this project to train, pretrain, fine-tune, or distill an artificial intelligence or machine learning model. This prohibition also applies to their affiliates and anyone acting on their behalf, including contractors.
+
+The restriction covers the author's source code, documentation, tests, examples, data, and model weights, including excerpts and modified versions. It also prohibits collecting or preparing these materials for training datasets and using the project to generate synthetic training data for the organizations listed above.
+
+This section does not prohibit inference, testing, or evaluation for purposes unrelated to model training. All other license conditions still apply.
+
+This restriction applies only to rights the author controls. It does not limit rights granted independently under third-party licenses or rights that applicable law does not allow the author to restrict.
 
 ---
 
