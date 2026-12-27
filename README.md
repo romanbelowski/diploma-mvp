@@ -14,6 +14,7 @@ This README uses the principles of ASD-STE100 Simplified Technical English (STE)
 - [Thesis background](#thesis-background)
 - [Detected classes](#detected-classes)
 - [Model and results](#model-and-results)
+- [Examples](#examples)
 - [Dataset](#dataset)
 - [Requirements](#requirements)
 - [Installation](#installation)
@@ -109,6 +110,24 @@ The table shows the mAP50 for each class on the clean validation split at 640 px
 | `ifv` | 0.685 | 18 |
 | `person` | 0.073 | 21 |
 | `tank` | 0.947 | 69 |
+
+## Examples
+
+The images show detections of `models/my_model.pt` on drone footage from combat conditions. The images are not in the Git repository. They are assets of the [v1.0.0 release](https://github.com/romanbelowski/diploma-mvp/releases/tag/v1.0.0).
+
+**Validation image.** Result: `ifv` with confidence 0.83. The box matches the ground truth with IoU 0.87.
+
+![IFV detected in FPV drone footage](https://github.com/romanbelowski/diploma-mvp/releases/download/v1.0.0/example_ifv_59brigade.jpg)
+
+Source: 59th Brigade, Unmanned Systems Forces of Ukraine (open source, watermark kept).
+
+**Training image.** The model saw this image during training. Thus this image does not show generalization. Result: `tank` with confidence 0.85. The box matches the ground truth with IoU 0.92.
+
+![Tank detected in reconnaissance drone footage](https://github.com/romanbelowski/diploma-mvp/releases/download/v1.0.0/example_tank_aerorozvidka.jpg)
+
+Source: Aerorozvidka (open source, watermark kept).
+
+All rights to the footage belong to the authors. I use the images only for non-commercial academic demonstration.
 
 ## Dataset
 
