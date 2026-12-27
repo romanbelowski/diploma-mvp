@@ -61,13 +61,14 @@ from core.detection import YOLOv8Detector
 from core.system_monitor import SystemMonitor
 from core.tracking import Tracker
 from ui.theme import (
-    DARK_STYLESHEET,
     STATE_STYLES,
     AppState,
     TrackEventLog,
     bgr_to_hex,
+    build_stylesheet,
     format_frame_time,
     get_class_color,
+    install_operator_style,
     resource_bar_chunk_color,
 )
 
@@ -332,6 +333,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self, config=None):
         super().__init__()
+        install_operator_style()
         self.config = config if config is not None else load_gui_config()
         self.system_monitor = SystemMonitor()
         self.video_thread = VideoThread(model_path=self.config.get_model_path(), parent=self)
@@ -394,7 +396,7 @@ class MainWindow(QMainWindow):
         """Build the dark video-dominant operator interface."""
         self.setWindowTitle("Aerial Imagery Operator Console — YOLOv8 + SORT")
         self.setMinimumSize(1080, 720)
-        self.setStyleSheet(DARK_STYLESHEET)
+        self.setStyleSheet(build_stylesheet())
 
         self.central_widget = QWidget(self)
         self.setCentralWidget(self.central_widget)
@@ -661,7 +663,6 @@ class MainWindow(QMainWindow):
         self.display_layout.addLayout(self.class_grid)
 
         self.class_checkboxes: dict[str, QCheckBox] = {}
-        self._class_swatches: list[QWidget] = []
 
         self.stats_table = QTableWidget(0, 3)
         self.stats_table.setHorizontalHeaderLabels(["Class", "Now", "Tracks"])
@@ -996,33 +997,25 @@ class MainWindow(QMainWindow):
             self.set_state(AppState.IDLE, f"Switched to model: {model_name}")
 
     def update_class_checkboxes(self):
-        """Rebuild color-coded class filter checkboxes in a compact 2-column grid."""
-        for widget in self._class_swatches:
-            self.class_grid.removeWidget(widget)
-            widget.deleteLater()
-        self._class_swatches.clear()
+        """Rebuild class filter checkboxes with class-coloured labels in a 2-column grid."""
+        for checkbox in self.class_checkboxes.values():
+            self.class_grid.removeWidget(checkbox)
+            checkbox.deleteLater()
         self.class_checkboxes.clear()
 
         for index, name in enumerate(self.video_thread.detector.classes.values()):
-            cell = QWidget()
-            cell_layout = QHBoxLayout(cell)
-            cell_layout.setContentsMargins(0, 0, 0, 0)
-            cell_layout.setSpacing(5)
-
+            # The class colour is carried by the checkbox label itself, so the legend
+            # shows one control per class instead of a swatch plus a checkbox.
             hex_color = bgr_to_hex(get_class_color(name, self.class_colors))
-            swatch = QLabel()
-            swatch.setFixedSize(10, 10)
-            swatch.setStyleSheet(
-                f"background-color: {hex_color}; border-radius: 2px; border: 1px solid #0F1115;"
-            )
             checkbox = QCheckBox(name)
             checkbox.setChecked(True)
-            cell_layout.addWidget(swatch)
-            cell_layout.addWidget(checkbox, 1)
-
+            checkbox.setToolTip(f"Show or hide {name} detections")
+            checkbox.setStyleSheet(
+                f"QCheckBox {{ color: {hex_color}; font-weight: 600; }}"
+                "QCheckBox:!checked { color: #6B7684; font-weight: 500; }"
+            )
             row, col = divmod(index, 2)
-            self.class_grid.addWidget(cell, row, col)
-            self._class_swatches.append(cell)
+            self.class_grid.addWidget(checkbox, row, col)
             self.class_checkboxes[name] = checkbox
 
     def clear_event_log(self):
@@ -1259,8 +1252,8 @@ def main():
     args, qt_args = parser.parse_known_args()
     app = QApplication([sys.argv[0], *qt_args])
 
-    app.setStyle("Fusion")
-    app.setStyleSheet(DARK_STYLESHEET)
+    install_operator_style()
+    app.setStyleSheet(build_stylesheet())
 
     try:
         window = MainWindow(load_gui_config(args.config, args.model))

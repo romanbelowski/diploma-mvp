@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import Any
+
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
+from PyQt6.QtWidgets import QProxyStyle, QStyle, QStyleOption
 
 
 class AppState(StrEnum):
@@ -317,13 +323,7 @@ QComboBox::drop-down {
     border-left: 1px solid #252C37;
 }
 
-QComboBox::down-arrow {
-    width: 0px;
-    height: 0px;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
-    border-top: 5px solid #9BA7B4;
-}
+/* The drop-down chevron is painted by OperatorStyle (PE_IndicatorArrowDown). */
 
 QComboBox QAbstractItemView {
     background-color: #181D25;
@@ -367,17 +367,11 @@ QCheckBox:disabled {
     color: #5C6776;
 }
 
+/* The indicator (outlined box / checked box with check mark) is painted by
+   OperatorStyle (PE_IndicatorCheckBox); stylesheet rules would hide the check mark. */
 QCheckBox::indicator {
-    width: 13px;
-    height: 13px;
-    border-radius: 3px;
-    border: 1px solid #46556B;
-    background-color: #11151B;
-}
-
-QCheckBox::indicator:checked {
-    background-color: #38BDF8;
-    border: 2px solid #0F172A;
+    width: 14px;
+    height: 14px;
 }
 
 QTableWidget {
@@ -465,3 +459,164 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0px;
 }
 """
+
+
+class OperatorStyle(QProxyStyle):
+    """Fusion style that paints check boxes and combo-box arrows itself.
+
+    Stylesheet rules for ``QCheckBox::indicator`` replace the native check mark with a
+    plain filled square, and the CSS border trick for ``QComboBox::down-arrow`` renders
+    as two horizontal lines. Drawing both primitives here keeps a visible check mark
+    and a real chevron without shipping any image files.
+    """
+
+    BOX_BORDER = "#6B7A8F"
+    BOX_BORDER_HOVER = "#9BA7B4"
+    BOX_FILL = "#11151B"
+    CHECKED_FILL = "#38BDF8"
+    CHECK_MARK = "#0B1220"
+    DISABLED = "#3A4452"
+    ARROW = "#9BA7B4"
+
+    def drawPrimitive(  # noqa: N802 - Qt override
+        self,
+        element: QStyle.PrimitiveElement,
+        option: QStyleOption,
+        painter: QPainter | None,
+        widget: Any = None,
+    ) -> None:
+        if painter is None:
+            return
+        if element == QStyle.PrimitiveElement.PE_IndicatorCheckBox:
+            self._draw_checkbox(option, painter)
+            return
+        if element == QStyle.PrimitiveElement.PE_IndicatorArrowDown:
+            self._draw_chevron(option, painter)
+            return
+        super().drawPrimitive(element, option, painter, widget)
+
+    def _draw_checkbox(self, option: QStyleOption, painter: QPainter) -> None:
+        state = option.state
+        enabled = bool(state & QStyle.StateFlag.State_Enabled)
+        checked = bool(state & QStyle.StateFlag.State_On)
+        partial = bool(state & QStyle.StateFlag.State_NoChange)
+        hover = bool(state & QStyle.StateFlag.State_MouseOver)
+
+        side = min(option.rect.width(), option.rect.height()) - 1.0
+        box = QRectF(
+            option.rect.x() + (option.rect.width() - side) / 2.0,
+            option.rect.y() + (option.rect.height() - side) / 2.0,
+            side,
+            side,
+        ).adjusted(0.5, 0.5, -0.5, -0.5)
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        if checked or partial:
+            fill = QColor(self.CHECKED_FILL if enabled else self.DISABLED)
+            painter.setPen(QPen(fill, 1.0))
+            painter.setBrush(fill)
+        else:
+            border = self.BOX_BORDER_HOVER if hover and enabled else self.BOX_BORDER
+            painter.setPen(QPen(QColor(border if enabled else self.DISABLED), 1.2))
+            painter.setBrush(QColor(self.BOX_FILL))
+        painter.drawRoundedRect(box, 3.0, 3.0)
+
+        mark = QColor(self.CHECK_MARK if enabled else "#1A2029")
+        pen = QPen(mark, max(1.6, side * 0.14))
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        x, y, w, h = box.x(), box.y(), box.width(), box.height()
+        if checked:
+            path = QPainterPath(QPointF(x + w * 0.24, y + h * 0.52))
+            path.lineTo(QPointF(x + w * 0.43, y + h * 0.72))
+            path.lineTo(QPointF(x + w * 0.77, y + h * 0.30))
+            painter.drawPath(path)
+        elif partial:
+            painter.drawLine(QPointF(x + w * 0.25, y + h * 0.5), QPointF(x + w * 0.75, y + h * 0.5))
+        painter.restore()
+
+    def _draw_chevron(self, option: QStyleOption, painter: QPainter) -> None:
+        enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
+        rect = option.rect
+        cx = rect.x() + rect.width() / 2.0
+        cy = rect.y() + rect.height() / 2.0
+        half_w = 4.0
+        half_h = 2.2
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        pen = QPen(QColor(self.ARROW if enabled else self.DISABLED), 1.6)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        path = QPainterPath(QPointF(cx - half_w, cy - half_h))
+        path.lineTo(QPointF(cx, cy + half_h))
+        path.lineTo(QPointF(cx + half_w, cy - half_h))
+        painter.drawPath(path)
+        painter.restore()
+
+
+_INSTALLED_STYLE: OperatorStyle | None = None
+
+
+def install_operator_style() -> None:
+    """Install :class:`OperatorStyle` on the running application (idempotent)."""
+    global _INSTALLED_STYLE
+    from PyQt6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None or _INSTALLED_STYLE is not None:
+        return
+    _INSTALLED_STYLE = OperatorStyle("Fusion")
+    app.setStyle(_INSTALLED_STYLE)
+
+
+def _chevron_image_path() -> str:
+    """Render the combo-box chevron to a PNG in the temp dir and return its path.
+
+    QStyleSheetStyle paints ``QComboBox::down-arrow`` itself and never asks the proxy
+    style, so the arrow has to be supplied as an image. It is generated at runtime,
+    so no image file is stored in the repository.
+    """
+    cache_dir = Path(tempfile.gettempdir()) / "diploma-mvp-ui"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    path = cache_dir / "combobox-chevron.png"
+    scale = 3
+    size = 12
+    image = QImage(size * scale, size * scale, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    pen = QPen(QColor(OperatorStyle.ARROW), 1.6 * scale)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    cx, cy = size * scale / 2.0, size * scale / 2.0
+    half_w, half_h = 4.0 * scale, 2.2 * scale
+    chevron = QPainterPath(QPointF(cx - half_w, cy - half_h))
+    chevron.lineTo(QPointF(cx, cy + half_h))
+    chevron.lineTo(QPointF(cx + half_w, cy - half_h))
+    painter.drawPath(chevron)
+    painter.end()
+    image.setDevicePixelRatio(float(scale))
+    image.save(str(path), "PNG")
+    return path.as_posix()
+
+
+def build_stylesheet() -> str:
+    """Return the dark stylesheet with the runtime-generated combo-box chevron."""
+    arrow = _chevron_image_path()
+    return (
+        DARK_STYLESHEET
+        + f"""
+QComboBox::down-arrow {{
+    image: url("{arrow}");
+    width: 12px;
+    height: 12px;
+}}
+"""
+    )
