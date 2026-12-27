@@ -1,82 +1,169 @@
-# Automated Object Detection System for Drone Imagery Using YOLOv8
+# Vehicle Detection in Drone Footage with YOLOv8
 
 [![CI](https://github.com/romanbelowski/diploma-mvp/actions/workflows/ci.yml/badge.svg)](https://github.com/romanbelowski/diploma-mvp/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
-A minimal viable prototype (MVP) for an automated object detection system designed specifically for aerial images captured by drones. This system utilizes a custom-trained YOLOv8 model to identify objects in drone footage.
+This repository contains software that detects and tracks vehicles and persons in drone images and video with a YOLOv8 model.
+
+This README uses the principles of ASD-STE100 Simplified Technical English (STE).
+
+## Contents
+
+- [Overview](#overview)
+- [Thesis background](#thesis-background)
+- [Detected classes](#detected-classes)
+- [Model and results](#model-and-results)
+- [Dataset](#dataset)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Project structure](#project-structure)
+- [Development](#development)
+- [Limitations](#limitations)
+- [Citation](#citation)
+- [License](#license)
 
 ## Overview
 
-This project focuses on developing a practical and efficient object detection solution for drone imagery. It leverages the power of the YOLOv8 architecture, fine-tuned on a custom dataset annotated with Label Studio, to achieve high accuracy in detecting relevant objects from aerial perspectives. The implementation prioritizes real-world performance and avoids unnecessary complexity, making it a streamlined tool for drone-based applications.
+The software loads a trained YOLOv8 model and finds objects in each frame. It can also track the detected objects from frame to frame with a SORT tracker. The tracker uses a Kalman filter and gives each object a track ID.
 
-The system addresses the unique challenges presented by drone-acquired data, including variations in altitude, camera angles, and lighting conditions.
+You can operate the software in three ways:
 
-## Key Features
+- Use the headless command-line interface (CLI) in `core/cli.py`.
+- Use the CPU Docker image, which runs the CLI.
+- Use the PyQt6 desktop application.
 
-*   **High-Accuracy Detection:** Employs a fine-tuned YOLOv8 model for robust object detection.
-*   **Custom Dataset Training:** Trained on a specialized dataset reflecting real-world drone imagery scenarios.
-*   **Efficient Implementation:** Built with Python, Ultralytics, and OpenCV for optimized performance.
-*   **GPU-Accelerated Training:** Model training pipeline utilizes Google Colab and CUDA for speed.
-*   **MVP Focus:** Prioritizes core functionality and practical usability over excessive modularity.
-*   **Real-time Potential:** Designed with considerations for processing drone video feeds (though specific real-time implementation details may vary).
+The model detects four classes: `car`, `ifv`, `person` and `tank`.
 
-## Technologies Used
+## Thesis background
 
-*   **Python 3.10+**
-*   **YOLOv8 (Ultralytics)**
-*   **OpenCV**
-*   **PyTorch**
-*   **Label Studio** (for dataset annotation)
-*   **Google Colab** (for model training)
-*   **PyQt6**
+I wrote this software for my B.Sc. thesis at Khmelnytskyi National University (KhNU) in 2025. The official Ukrainian title of the thesis is "Програмна система для автоматизованого виявлення та класифікації об'єктів на аерофотознімках у режимі реального часу". The English title on my CV is "Vehicle Detection in Drone Footage with YOLOv8". The university published the thesis in its eLAR repository on 8 June 2025: [eLAR record](https://elar.khmnu.edu.ua/handle/123456789/18509).
 
+**Goal.** The thesis goal is a software system that detects and classifies objects in aerial images in real time. The system uses computer vision methods and deep learning.
 
-## Tests
+**Approach.** The thesis uses these methods:
 
-See the [Python 3.11 test setup](tests/README.md) to run the suite locally without a GPU or display.
+- convolutional neural networks of the YOLO architecture for object detection.
+- the SORT tracking algorithm with a Kalman filter.
+- OpenCV for image preprocessing.
+- a monolithic architecture with multithreaded data processing.
 
-## Desktop GUI
+**Architecture.** The thesis design is a pipeline of five components:
 
-Launch the PyQt6 operator console:
+1. The video input module reads frames from files, RTSP streams or USB cameras.
+2. The preprocessing module stabilizes the image and corrects contrast, noise and geometry.
+3. The detection and classification module finds objects with YOLO and filters them by confidence.
+4. The tracking module matches objects between frames, gives each object an ID and builds trajectories.
+5. The visualization and user interface module draws the results and lets the user control the system.
 
-```bash
-python main.py
-# or override config / weights:
-python -m ui.app --config config.yaml --model models/my_model.pt
-```
+Buffered queues connect the components, and each component runs in its own thread. The thesis selects Python, OpenCV, YOLOv8 and Qt as the technology stack. The desktop application uses PyQt6.
 
-The interface uses a dark low-glare layout with a video-dominant viewport, color-blind-safe class coding (`car`, `ifv`, `person`, `tank`), live per-class and unique-track legend, first-seen track event log, and a telemetry status bar (state, model/device, frame/time, latency, FPS, and CPU/RAM/GPU load coloured by ISA-101 thresholds).
+**Dataset in the thesis.** I collected the aerial images and annotated them myself in Label Studio 1.9.0. The sources were public Telegram channels with aerial images and drone video. The thesis defines four object categories: main battle tanks, armoured personnel carriers and armoured infantry fighting vehicles, cars, and persons.
 
-Keyboard shortcuts:
+This repository is a later version of the thesis software. It adds a headless CLI, a Docker image and continuous integration (CI). The default model in this repository is a later YOLOv8s model. See [Model and results](#model-and-results).
 
-| Key | Action |
+## Detected classes
+
+| Class name | Meaning |
 | --- | --- |
-| `O` | Open video file |
-| `C` | Open configured camera |
-| `Space` | Play / pause |
-| `Left` / `Right` | Step previous / next frame (when paused) |
-| `D` | Toggle detection |
-| `T` | Toggle SORT tracking |
-| `L` | Toggle label chips |
-| `S` | Save annotated snapshot to `~/Pictures/diploma-mvp/` |
-| `F` | Toggle fullscreen (`Esc` exits fullscreen or dismisses errors) |
+| `car` | Car or other light wheeled vehicle |
+| `ifv` | Armoured combat vehicle: armoured personnel carrier (APC) or armoured infantry fighting vehicle (AIFV) |
+| `person` | Person |
+| `tank` | Main battle tank (MBT) |
 
-## Headless CLI
+The model returns these English class names. The vehicle terms follow the NATO terminology and the definitions in the Treaty on Conventional Armed Forces in Europe (CFE Treaty).
 
-`core/cli.py` runs detection and tracking without the desktop window or a display.
-It accepts an image, a folder of images, a video file or a camera index.
-Defaults for the model, confidence, IoU and image size come from `config.yaml`; command-line options override them.
+## Model and results
+
+The repository contains two model files:
+
+- `models/my_model.pt` is the default model. It is a YOLOv8s model with the name "Kaggle v2". Training ran for 81 epochs at an image size of 1024 px on a Kaggle Tesla T4 GPU.
+- `models/yolov8m_custom.pt` is a second checkpoint, a YOLOv8m model. The Docker image does not contain this file.
+
+The default inference image size in `config.yaml` is 640 px. You can change it with the `--imgsz` option of the CLI.
+
+The table shows the measured mAP50 of `models/my_model.pt` on two validation sets:
+
+- **Clean validation split:** 90 images from my own aerial dataset. It contains all four classes.
+- **VisDrone external set:** 98 images from the VisDrone2019-DET validation set. It contains only the classes `car` and `person`.
+
+| Inference image size | Clean validation split, mAP50 | VisDrone external set, mAP50 |
+| --- | --- | --- |
+| 640 px | 0.474 | 0.688 |
+| 1024 px | 0.432 | 0.794 |
+
+The table shows the mAP50 for each class on the clean validation split at 640 px:
+
+| Class | mAP50 | Instances in the split |
+| --- | --- | --- |
+| `car` | 0.191 | 8 |
+| `ifv` | 0.685 | 18 |
+| `person` | 0.073 | 21 |
+| `tank` | 0.947 | 69 |
+
+## Dataset
+
+I collected and annotated the aerial dataset myself. Later, a cleaning step and a new split prepared the dataset for the model in this repository. The clean split has 688 training images and 90 validation images.
+
+The training set of "Kaggle v2" has 1277 images. It contains the 688 clean training images and 385 images from VisDrone2019-DET. It also contains two extra copies of each clean training image that has `car`, `ifv` or `person`. The VisDrone labels map to the classes `car` and `person`.
+
+The table shows the number of images that contain each class:
+
+| Class | Clean training split (688 images) | Clean validation split (90 images) | VisDrone external set (98 images) |
+| --- | --- | --- | --- |
+| `car` | 17 | 6 | 94 |
+| `ifv` | 64 | 17 | 0 |
+| `person` | 32 | 3 | 85 |
+| `tank` | 588 | 68 | 0 |
+
+## Requirements
+
+- Python 3.11 or later.
+- A display for the desktop application. The CLI and the tests do not need a display.
+- Docker Engine for the Docker image. Docker Compose is optional.
+- On Ubuntu 24.04, the Qt and OpenCV libraries from [tests/README.md](tests/README.md).
+
+The default inference device is the CPU. A GPU is optional.
+
+## Installation
+
+1. Clone the repository.
+
+   ```bash
+   git clone https://github.com/romanbelowski/diploma-mvp.git
+   cd diploma-mvp
+   ```
+
+2. Create a virtual environment and activate it.
+
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   ```
+
+3. Install the dependencies. Select one of these commands.
+
+   ```bash
+   python -m pip install -r requirements.txt       # desktop application and CLI
+   python -m pip install -r requirements-cli.txt   # CLI only, without PyQt6
+   ```
+
+## Usage
+
+### Headless CLI
+
+`core/cli.py` runs detection and tracking without the desktop window or a display. The source can be an image, a folder of images, a video file or a camera index.
+
+`config.yaml` gives the default values for the model, confidence, IoU and image size. Command-line options override these values.
 
 ```bash
-python -m pip install -r requirements.txt   # or requirements-cli.txt for a headless install without PyQt6
-
-# Image, folder or video; annotated results go to runs/cli
+# Image, folder or video. Annotated results go to runs/cli
 python -m core.cli path/to/frame.jpg
 python -m core.cli path/to/frames/
 python -m core.cli path/to/clip.mp4 --output runs/cli --save-json
 
-# Tracking with the built-in SORT tracker
+# Tracking with the SORT tracker
 python -m core.cli path/to/clip.mp4 --track --save-json runs/cli/tracked.json
 
 # Camera index, stop after 300 frames, no annotated output
@@ -85,14 +172,35 @@ python -m core.cli 0 --max-frames 300 --no-save
 python -m core.cli --help
 ```
 
-Options: `--model` (default `models/my_model.pt`), `--conf`, `--iou`, `--imgsz` (default 640), `--device` (default `cpu`),
-`--track`, `--output DIR`, `--save-json [PATH]`, `--no-save`, `--max-frames N`, `--config FILE`.
-The JSON file contains the detections of every frame and a summary with per-class counts and the average FPS.
-Exit codes: 0 on success, 1 on a runtime error, 2 on invalid arguments or a missing model or source.
+Options:
 
-## Docker
+| Option | Function |
+| --- | --- |
+| `--model` | Model weights. Default: `models/my_model.pt`. |
+| `--conf` | Confidence threshold. Default: from `config.yaml`. |
+| `--iou` | IoU threshold for non-maximum suppression. Default: from `config.yaml`. |
+| `--imgsz` | Inference image size. Default: 640. |
+| `--device` | Inference device, for example `cpu` or `cuda`. Default: `cpu`. |
+| `--track` | Track objects across frames with the SORT tracker. |
+| `--output DIR`, `-o DIR` | Directory for the annotated output. Default: `runs/cli`. |
+| `--save-json [PATH]` | Write the detections and a summary to a JSON file. |
+| `--no-save` | Do not write annotated images or video. |
+| `--max-frames N` | Stop after N frames. |
+| `--config FILE` | Use a different YAML configuration file. |
 
-The CPU image runs the headless CLI as a non-root user and includes `models/my_model.pt`.
+The JSON file contains the detections of each frame. It also contains a summary with the count for each class and the average FPS.
+
+Exit codes:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Runtime error |
+| 2 | Invalid arguments, or a missing model or source |
+
+### Docker
+
+The CPU image runs the headless CLI as a non-root user. The image contains `models/my_model.pt`.
 
 ```bash
 docker build -t diploma-mvp:cpu .
@@ -100,17 +208,21 @@ docker build -t diploma-mvp:cpu .
 # Show the CLI help
 docker run --rm diploma-mvp:cpu
 
-# Run on a local video; results are written to ./out
+# Run on a local video. Results go to ./out
 mkdir -p out
 docker run --rm -v "$PWD/out:/data/out" -v "$PWD/clip.mp4:/data/clip.mp4:ro" \
   diploma-mvp:cpu /data/clip.mp4 --track --output /data/out --save-json
 
-# Use the second checkpoint (not bundled in the image)
+# Use the second checkpoint (not in the image)
 docker run --rm -v "$PWD/models:/app/models:ro" -v "$PWD/out:/data/out" -v "$PWD/clip.mp4:/data/clip.mp4:ro" \
   diploma-mvp:cpu /data/clip.mp4 --model models/yolov8m_custom.pt --output /data/out
 ```
 
-### Docker Compose
+If your user cannot access the Docker daemon, put `sudo` before the `docker` commands.
+
+#### Docker Compose
+
+`compose.yaml` mounts `./input` as `/data/in` (read-only) and `./out` as `/data/out`.
 
 ```bash
 mkdir -p input out && cp clip.mp4 input/
@@ -118,41 +230,122 @@ docker compose build
 docker compose run --rm detector /data/in/clip.mp4 --track --output /data/out --save-json
 ```
 
-Results (annotated video and `detections.json`) appear in `./out`.
+The annotated video and `detections.json` go to `./out`.
+
+### Desktop application
+
+Start the PyQt6 desktop application:
+
+```bash
+python main.py
+# or override the configuration file or the model:
+python -m ui.app --config config.yaml --model models/my_model.pt
+```
+
+The application has a dark layout with a large video area. Each class has a colour that is safe for colour-blind users. A legend shows the count for each class and the number of unique tracks. An event log shows each track when it first occurs. The status bar shows the state, the model and device, the frame and time, the latency and the FPS. It also shows the CPU, RAM and GPU load. The load values change colour at the ISA-101 thresholds.
+
+Keyboard shortcuts:
+
+| Key | Action |
+| --- | --- |
+| `O` | Open a video file |
+| `C` | Open the configured camera |
+| `Space` | Play or pause |
+| `Left` / `Right` | Go to the previous or next frame (when paused) |
+| `D` | Switch detection on or off |
+| `T` | Switch SORT tracking on or off |
+| `L` | Switch the label chips on or off |
+| `S` | Save an annotated snapshot to `~/Pictures/diploma-mvp/` |
+| `F` | Switch fullscreen on or off |
+| `Esc` | Exit fullscreen, or close the error message |
+
+## Project structure
+
+```text
+.
+├── core/                  Detection, tracking, preprocessing, configuration and CLI
+│   └── cli.py             Headless command-line interface
+├── ui/                    PyQt6 desktop application and theme
+├── main.py                Starts the desktop application
+├── models/                my_model.pt (default) and yolov8m_custom.pt
+├── config.yaml            Model, tracking, colour and video settings
+├── scripts/benchmark.py   Throughput benchmark
+├── tests/                 pytest suite and test setup instructions
+├── Dockerfile             CPU image for the CLI
+├── compose.yaml           Docker Compose service for the CLI
+├── Makefile               Development commands
+├── pyproject.toml         Package metadata, dependencies and tool settings
+└── .github/workflows/     CI workflow
+```
 
 ## Development
 
-Install the package in editable mode with development tools (exposes the `diploma-detect` CLI entry point):
+Install the package in editable mode with the development tools. This installation adds the `diploma-detect` command, which runs the same CLI as `python -m core.cli`.
 
 ```bash
 make install-dev
 diploma-detect --help
 ```
 
-Common targets:
+Make targets:
 
-```bash
-make lint          # ruff check + format check
-make format        # auto-format and fix lint issues
-make typecheck     # mypy on core/
-make test          # pytest with coverage (offscreen Qt)
-make docker-build  # build the CPU Docker image
-```
+| Command | Function |
+| --- | --- |
+| `make install` | Install the package in editable mode |
+| `make install-dev` | Install the package with the development tools |
+| `make lint` | Run `ruff check` and `ruff format --check` |
+| `make format` | Format the code and correct lint errors automatically |
+| `make typecheck` | Run mypy on `core/` |
+| `make test` | Run pytest with coverage and offscreen Qt |
+| `make docker-build` | Build the CPU Docker image |
+| `make docker-run` | Run the CPU Docker image (`ARGS="--help"` by default) |
 
-Pre-commit hooks (ruff, mypy, YAML and whitespace checks):
+Pre-commit hooks run ruff, mypy, and YAML and whitespace checks:
 
 ```bash
 pre-commit install
 pre-commit run --all-files
 ```
 
+### Tests
+
+The test suite uses the offscreen Qt platform and simulated inputs. It does not need a camera, a display or a GPU. See [tests/README.md](tests/README.md) for the setup steps.
+
+```bash
+export QT_QPA_PLATFORM=offscreen
+python -m pytest -q --cov=core --cov-report=term-missing
+```
+
+### CI
+
+The [CI workflow](.github/workflows/ci.yml) runs on each push and pull request to `main`. It has three jobs:
+
+- `lint` runs ruff and mypy on Python 3.11.
+- `test` runs the test suite on Python 3.11 and 3.12.
+- `docker` builds the CPU image and runs the CLI on a synthetic video.
+
+## Limitations
+
+- The `person` class is weak on the clean validation split (mAP50 0.073 at 640 px).
+- The clean validation split is small. It has 90 images, and only 3 of them contain persons.
+- The VisDrone external set measures only the classes `car` and `person`.
+- The repository does not contain the dataset. Thus you cannot repeat the training from this repository alone.
+- The CLI and the Docker image run on the CPU by default.
+
+## Citation
+
+If you use this software, cite the thesis:
+
+> Hrabkov, R. (2025). *Програмна система для автоматизованого виявлення та класифікації об'єктів на аерофотознімках у режимі реального часу* [Software system for automated detection and classification of objects in aerial images in real time] (B.Sc. thesis, Khmelnytskyi National University). eLAR KhNU. https://elar.khmnu.edu.ua/handle/123456789/18509
+
 ## License
 
-This project is available under dual licensing terms:
-- **Non-Commercial License**: Free for non-commercial use, research, and educational purposes
-- **Commercial License**: Required for any commercial use or applications
+This project uses dual licensing terms:
 
-See [LICENSE.md](LICENSE.md) for detailed terms and conditions.
+- **Non-commercial license:** free for non-commercial use, research and education.
+- **Commercial license:** required for commercial use.
 
-For commercial licensing inquiries, please contact:
+See [LICENSE.md](LICENSE.md) for the full terms and conditions.
+
+For questions about a commercial license, contact:
 Roman Hrabkov (roman.hrabkov@gmail.com)
