@@ -113,17 +113,23 @@ The table shows the mAP50 for each class on the clean validation split at 640 px
 
 ## Examples
 
-The images show detections of `models/my_model.pt` on drone footage from combat conditions. The images are not in the Git repository. They are assets of the [v1.0.0 release](https://github.com/romanbelowski/diploma-mvp/releases/tag/v1.0.0).
+The images show detections of `models/my_model.pt` on drone footage from combat conditions. The images are in the `docs/images` directory.
+
+**Desktop GUI.** The image shows the desktop GUI with a detection on a validation image. Result: `ifv` with confidence 0.85.
+
+![Desktop GUI with detections](docs/images/gui_example.jpg)
+
+Source: 59th Brigade, Unmanned Systems Forces of Ukraine (open source, watermark kept).
 
 **Validation image.** Result: `ifv` with confidence 0.83. The box matches the ground truth with IoU 0.87.
 
-![IFV detected in FPV drone footage](https://github.com/romanbelowski/diploma-mvp/releases/download/v1.0.0/example_ifv_59brigade.jpg)
+![IFV detected in FPV drone footage](docs/images/example_ifv_59brigade.jpg)
 
 Source: 59th Brigade, Unmanned Systems Forces of Ukraine (open source, watermark kept).
 
 **Training image.** The model saw this image during training. Thus this image does not show generalization. Result: `tank` with confidence 0.85. The box matches the ground truth with IoU 0.92.
 
-![Tank detected in reconnaissance drone footage](https://github.com/romanbelowski/diploma-mvp/releases/download/v1.0.0/example_tank_aerorozvidka.jpg)
+![Tank detected in reconnaissance drone footage](docs/images/example_tank_aerorozvidka.jpg)
 
 Source: Aerorozvidka (open source, watermark kept).
 
@@ -280,7 +286,7 @@ python main.py
 python -m ui.app --config config.yaml --model models/my_model.pt
 ```
 
-The application has a dark layout with a large video area. Each class has a colour that is safe for colour-blind users. A legend shows the count for each class and the number of unique tracks. An event log shows each track when it first occurs. The status bar shows the state, the model and device, the frame and time, the latency and the FPS. It also shows the CPU, RAM and GPU load. The load values change colour at the ISA-101 thresholds.
+The application has a dark layout with a large video area. Each class has a colour that is safe for colour-blind users. A legend shows the count for each class and the number of unique tracks. An event log shows each track when it first occurs. The status bar shows the state, the model and device, the frame and time, the latency and the FPS. It also shows the CPU, RAM and GPU load. The load values change colour at the ISA-101 thresholds. The [Examples](#examples) section shows the desktop GUI.
 
 Keyboard shortcuts:
 
