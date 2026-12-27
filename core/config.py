@@ -3,10 +3,13 @@ Configuration module for managing settings and model paths.
 Handles loading and saving configuration, model paths, and default settings.
 """
 
+import logging
+from typing import Any, Dict, Optional
+
 import yaml
-from pathlib import Path
-from typing import Dict, Any, Optional
-import os
+
+logger = logging.getLogger(__name__)
+
 
 class Config:
     """Configuration manager"""
@@ -70,13 +73,14 @@ class Config:
             with open(config_path, 'r', encoding='utf-8') as f:
                 loaded_config = yaml.safe_load(f)
                 
-            # Update default config with loaded values
+            if not isinstance(loaded_config, dict):
+                raise ValueError("Expected a mapping at the root of the YAML document")
             self._update_config(self.config, loaded_config)
             self.config_path = config_path
             return True
             
-        except Exception as e:
-            print(f"Error loading config: {str(e)}")
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            logger.error("Error loading configuration %s: %s", config_path, exc)
             return False
             
     def save_config(self, config_path: Optional[str] = None) -> bool:
@@ -100,8 +104,8 @@ class Config:
                 yaml.dump(self.config, f, default_flow_style=False)
             return True
             
-        except Exception as e:
-            print(f"Error saving config: {str(e)}")
+        except (OSError, ValueError, yaml.YAMLError) as exc:
+            logger.error("Error saving configuration %s: %s", config_path, exc)
             return False
             
     def _update_config(self, target: Dict[str, Any], source: Dict[str, Any]):
@@ -158,4 +162,4 @@ class Config:
         
     def set_video_config(self, config: Dict[str, Any]):
         """Set video configuration"""
-        self._update_config(self.config['video'], config) 
+        self._update_config(self.config['video'], config)

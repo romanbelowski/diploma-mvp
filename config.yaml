@@ -1,5 +1,5 @@
 model:
-  path: "models/yolov8n.pt"  # Default to YOLOv8 nano model
+  path: "models/my_model.pt"
   confidence_threshold: 0.25
   iou_threshold: 0.45
 
@@ -19,7 +19,7 @@ visualization:
     "Людина": [0, 255, 0]    # Green
 
 video:
-  source: 0  # Default to camera
+  source: 0  # Camera index used only when requested
   width: 640
   height: 480
-  fps: 30 
+  fps: 30

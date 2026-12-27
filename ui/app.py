@@ -2,38 +2,49 @@
 Main application module that integrates all components.
 """
 
+import argparse
 import logging
-import sys
 import os
+import sys
+import time
 from pathlib import Path
-
-# Add the parent directory to the Python path
-sys.path.append(str(Path(__file__).parent.parent))
 
 import cv2
 import numpy as np
-import time
-import torch
-from ultralytics import YOLO
-from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
-                            QHBoxLayout, QPushButton, QLabel, QComboBox,
-                            QFileDialog, QMessageBox, QSlider, QGroupBox,
-                            QCheckBox, QSpinBox, QDoubleSpinBox, QTabWidget,
-                            QTableWidget, QTableWidgetItem, QHeaderView, QStatusBar,
-                            QDockWidget, QProgressBar, QGridLayout)
-from PyQt6.QtCore import Qt, QTimer, pyqtSignal, QThread
-from PyQt6.QtGui import QImage, QPixmap, QIcon, QFont, QAction
+from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtGui import QAction, QIcon, QImage, QPixmap
+from PyQt6.QtWidgets import (
+    QApplication, QCheckBox, QComboBox, QDockWidget, QFileDialog, QGridLayout,
+    QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMessageBox,
+    QProgressBar, QSlider, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+)
 
-# Import core modules
-from core.detection import YOLOv8Detector
-from core.tracking import Tracker
-from core.visualization import Visualizer
-from core.data_pipeline import VideoSource
-from core.preprocessing import Preprocessor
-from core.system_monitor import SystemMonitor
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if __name__ == "__main__" and not __package__:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from core.config import Config
+from core.detection import YOLOv8Detector
+from core.system_monitor import SystemMonitor
 
 logger = logging.getLogger(__name__)
+
+
+def load_gui_config(config_path=PROJECT_ROOT / "config.yaml", model=None):
+    """Resolve YAML paths relative to their file and CLI paths relative to the caller."""
+    config_path = Path(config_path).expanduser().resolve()
+    config = Config()
+    if not config.load_config(str(config_path)):
+        raise ValueError(f"Could not read configuration: {config_path}")
+
+    if model is not None:
+        path = Path(model).expanduser()
+    else:
+        path = config_path.parent / Path(config.get_model_path()).expanduser()
+    if not path.is_file():
+        raise FileNotFoundError(f"Model file not found: {path}")
+    config.set_model_path(str(path.resolve()))
+    return config
 
 
 class VideoThread(QThread):
@@ -197,28 +208,15 @@ class VideoThread(QThread):
 class MainWindow(QMainWindow):
     """Main application window"""
     
-    def __init__(self):
+    def __init__(self, config=None):
         super().__init__()
-        
-        # Initialize components
-        self.config = Config()
-        self.config_model_path = self.config.get_model_path()
-        
-        # Initialize UI-related objects
+        self.config = config if config is not None else load_gui_config()
         self.system_monitor = SystemMonitor()
-        self.tracker = Tracker()
-        self.visualizer = Visualizer()
-        self.preprocessor = Preprocessor()
-        
-        # Initialize video thread with the model path
-        self.video_thread = VideoThread(model_path=self.config_model_path)
+        self.video_thread = VideoThread(model_path=self.config.get_model_path(), parent=self)
         self.video_thread.video_ended.connect(self.on_video_ended)
         self.video_thread.update_frame.connect(self.update_frame)
         self.video_thread.update_fps.connect(self.update_fps)
         self.video_thread.error_occurred.connect(self.show_error)
-        
-        # Reference to the detector for UI operations
-        self.detector = self.video_thread.detector
         
         # Initialize current frame reference and class counts
         self.current_frame = None
@@ -256,13 +254,9 @@ class MainWindow(QMainWindow):
         self.display_label.setMinimumSize(640, 480)
         main_layout.addWidget(self.display_label)
         
-        # Create status bar
-        self.statusBar = QStatusBar()
-        self.setStatusBar(self.statusBar)
-        
         # FPS counter in status bar
         self.fps_label = QLabel("FPS: 0")
-        self.statusBar.addPermanentWidget(self.fps_label)
+        self.statusBar().addPermanentWidget(self.fps_label)
         
         # Create toolbar
         self.create_toolbar()
@@ -275,25 +269,6 @@ class MainWindow(QMainWindow):
         
         # Create resource monitor panel
         self.create_resource_monitor()
-        
-    def switch_model(self, model_name: str):
-        """Switch detection model"""
-        if self.video_thread.detector is not None:
-            if self.video_thread.switch_model(model_name):
-                self.statusBar.showMessage(f"Switched to model: {model_name}")
-            else:
-                QMessageBox.warning(self, "Error", f"Failed to load model: {model_name}")
-                
-    def switch_source(self, source: str):
-        """Switch video source (camera or file)"""
-        if source == "Camera":
-            self.use_camera()
-        else:
-            self.open_file()
-                
-    def toggle_play(self):
-        """Toggle video playback"""
-        self.toggle_play_pause()
         
     def update_frame(self, frame, detections):
         """Update displayed frame with detections"""
@@ -366,23 +341,6 @@ class MainWindow(QMainWindow):
             Qt.TransformationMode.SmoothTransformation)
         self.display_label.setPixmap(scaled_pixmap)
         
-    def update_system_metrics(self):
-        """Update system metrics display"""
-        metrics = self.system_monitor.get_all_metrics()
-        status = (
-            f"CPU: {metrics['cpu']:.1f}% | "
-            f"RAM: {metrics['ram']:.1f}% | "
-            f"GPU: {metrics['gpu']:.1f}% | "
-            f"GPU Memory: {metrics['gpu_memory']:.1f}%"
-        )
-        self.statusBar.showMessage(status)
-        
-    def closeEvent(self, event):
-        """Handle window close event"""
-        if self.video_source:
-            self.video_source.close()
-        event.accept()
-
     def create_toolbar(self):
         """Create main toolbar"""
         self.toolbar = self.addToolBar("Головна панель інструментів")
@@ -475,21 +433,15 @@ class MainWindow(QMainWindow):
         self.model_combo = QComboBox()
         
         # Get available models
-        available_models = YOLOv8Detector.get_available_models()
+        model_path = Path(self.config.get_model_path())
+        available_models = YOLOv8Detector.get_available_models(model_path.parent)
         if not available_models:
             self.model_combo.addItem("No models found")
             self.model_combo.setEnabled(False)
         else:
             self.model_combo.addItems(available_models)
-            # Try to set current model to the one being used
-            try:
-                current_model = Path(self.video_thread.detector.model_path).stem
-                index = self.model_combo.findText(current_model)
-                if index >= 0:
-                    self.model_combo.setCurrentIndex(index)
-            except Exception:
-                pass
-                
+            self.model_combo.setCurrentText(model_path.stem)
+
         self.model_combo.currentTextChanged.connect(self.on_model_changed)
         detection_layout.addWidget(self.model_combo, 2, 1, 1, 2)
 
@@ -517,11 +469,12 @@ class MainWindow(QMainWindow):
 
         # Display options
         self.show_confidence = QCheckBox("Показувати впевненість")
-        self.show_confidence.setChecked(True)
+        display = self.config.get_visualization_config()
+        self.show_confidence.setChecked(display["show_confidence"])
         self.display_layout.addWidget(self.show_confidence)
 
         self.show_trajectory = QCheckBox("Показувати траєкторії")
-        self.show_trajectory.setChecked(True)
+        self.show_trajectory.setChecked(display["show_trajectory"])
         self.display_layout.addWidget(self.show_trajectory)
 
         # Set layout for display settings group
@@ -543,7 +496,7 @@ class MainWindow(QMainWindow):
             self.video_thread.switch_model(model_name)
             # Update class checkboxes based on new model
             self.update_class_checkboxes()
-            self.statusBar.showMessage(f"Switched to model: {model_name}")
+            self.statusBar().showMessage(f"Switched to model: {model_name}")
 
     def update_class_checkboxes(self):
         """Update class checkboxes based on current model"""
@@ -742,20 +695,20 @@ class MainWindow(QMainWindow):
             self.video_thread.stop()
             self.video_thread.set_source(file_path)
             self.start_video()
-            self.statusBar.showMessage(f"Відкрито файл: {file_path}")
+            self.statusBar().showMessage(f"Відкрито файл: {file_path}")
 
     def use_camera(self):
         """Use camera as video source"""
         self.video_thread.stop()
         self.video_thread.set_source(0)  # Camera index
         self.start_video()
-        self.statusBar.showMessage("Використовується камера")
+        self.statusBar().showMessage("Використовується камера")
 
     def start_video(self):
         """Start video processing"""
         if not self.video_thread.isRunning():
             self.video_thread.start()
-            self.statusBar.showMessage("Обробка відео запущена")
+            self.statusBar().showMessage("Обробка відео запущена")
 
     def toggle_processing(self):
         """Toggle object detection processing"""
@@ -765,10 +718,10 @@ class MainWindow(QMainWindow):
         pause_icon = QIcon.fromTheme("media-playback-pause") or QIcon()
 
         if self.video_thread.process_enabled:
-            self.statusBar.showMessage("Обробку увімкнено")
+            self.statusBar().showMessage("Обробку увімкнено")
             self.start_stop_action.setIcon(pause_icon)
         else:
-            self.statusBar.showMessage("Обробку вимкнено")
+            self.statusBar().showMessage("Обробку вимкнено")
             self.start_stop_action.setIcon(play_icon)
 
     def take_screenshot(self):
@@ -787,7 +740,7 @@ class MainWindow(QMainWindow):
         if file_path:
             # Save image
             cv2.imwrite(file_path, self.current_frame)
-            self.statusBar.showMessage(f"Знімок збережено: {file_path}")
+            self.statusBar().showMessage(f"Знімок збережено: {file_path}")
 
     def show_error(self, message: str):
         """Display error message to user"""
@@ -813,19 +766,19 @@ class MainWindow(QMainWindow):
             self.video_thread.resume()
             self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-pause") or QIcon())
             self.play_pause_action.setText("Пауза")
-            self.statusBar.showMessage("Відтворення відео")
+            self.statusBar().showMessage("Відтворення відео")
         else:
             self.video_thread.pause()
             self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-start") or QIcon())
             self.play_pause_action.setText("Відтворити")
-            self.statusBar.showMessage("Відео на паузі")
+            self.statusBar().showMessage("Відео на паузі")
 
     def on_video_ended(self):
         """Handle video end"""
         self.video_thread.pause()
         self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-start") or QIcon())
         self.play_pause_action.setText("Відтворити")
-        self.statusBar.showMessage("Відео завершено")
+        self.statusBar().showMessage("Відео завершено")
 
     def prev_frame(self):
         """Move to previous frame"""
@@ -839,13 +792,17 @@ class MainWindow(QMainWindow):
 def main():
     """Application entry point"""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    app = QApplication(sys.argv)
+    parser = argparse.ArgumentParser(description="Open the desktop application.", allow_abbrev=False)
+    parser.add_argument("--config", type=Path, default=PROJECT_ROOT / "config.yaml", help="YAML settings file")
+    parser.add_argument("--model", type=Path, help="Override the model path in the settings file")
+    args, qt_args = parser.parse_known_args()
+    app = QApplication([sys.argv[0], *qt_args])
 
     # Try to set Fusion style
     app.setStyle("Fusion")
 
     try:
-        window = MainWindow()
+        window = MainWindow(load_gui_config(args.config, args.model))
         window.show()
         sys.exit(app.exec())
     except Exception as e:
