@@ -1,0 +1,90 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "diploma-mvp"
+version = "0.1.0"
+description = "Automated object detection and tracking in drone imagery using YOLOv8"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { file = "LICENSE.md" }
+authors = [{ name = "Roman Hrabkov" }]
+dependencies = [
+    "numpy>=2.0,<3",
+    "opencv-python-headless>=4.10,<5",
+    "PyYAML>=6.0,<7",
+    "filterpy>=1.4.5,<2",
+    "ultralytics>=8.0,<9",
+    "scipy>=1.13,<2",
+]
+
+[project.optional-dependencies]
+gui = [
+    "PyQt6>=6.4,<7",
+    "psutil>=7.0,<8",
+]
+gpu = [
+    "GPUtil>=1.4,<2",
+]
+dev = [
+    "PyQt6>=6.4,<7",
+    "psutil>=7.0,<8",
+    "pytest>=8,<9",
+    "pytest-cov>=7,<8",
+    "pytest-mock>=3,<4",
+    "ruff>=0.11",
+    "mypy>=1.15",
+    "types-PyYAML>=6.0",
+    "pre-commit>=4.0",
+]
+
+[project.scripts]
+diploma-detect = "core.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["core*", "ui*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+filterwarnings = [
+    "ignore::DeprecationWarning",
+]
+norecursedirs = ["resources", "data"]
+
+[tool.coverage.run]
+source = ["core"]
+omit = ["tests/*"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.lint.per-file-ignores]
+"ui/app.py" = ["E402"]
+"scripts/benchmark.py" = ["E402"]
+"tests/conftest.py" = ["E402"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.11"
+files = ["core"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = true

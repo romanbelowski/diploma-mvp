@@ -10,6 +10,7 @@ __pycache__
 *.py[cod]
 .pytest_cache
 .mypy_cache
+.ruff_cache
 .coverage
 htmlcov
 .venv
@@ -20,7 +21,6 @@ env
 tests
 ui
 main.py
-run_tests.bat
 requirements.txt
 requirements-dev.txt
 LICENSE.md

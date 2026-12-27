@@ -243,3 +243,7 @@ config_local.yaml
 *.profraws
 input/
 out/
+
+# Tool caches and editor folders
+.ruff_cache/
+.vscode/
