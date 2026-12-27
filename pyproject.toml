@@ -28,6 +28,10 @@ gui = [
 gpu = [
     "GPUtil>=1.4,<2",
 ]
+export = [
+    "onnx>=1.16,<2",
+    "onnxruntime>=1.19,<2",
+]
 dev = [
     "PyQt6>=6.4,<7",
     "psutil>=7.0,<8",

@@ -111,6 +111,29 @@ The table shows the mAP50 for each class on the clean validation split at 640 px
 | `person` | 0.073 | 21 |
 | `tank` | 0.947 | 69 |
 
+### ONNX export and CPU benchmark
+
+To export `models/my_model.pt` to ONNX and benchmark PyTorch against ONNX Runtime on the CPU, install the optional export dependencies first:
+
+```bash
+python -m pip install -r requirements-export.txt
+# or: python -m pip install -e ".[export]"
+
+python scripts/export_onnx.py --model models/my_model.pt --imgsz 640 --output /tmp/my_model_640.onnx
+python scripts/benchmark.py --model models/my_model.pt --onnx /tmp/my_model_640.onnx --imgsz 640 --warmup 5 --runs 30 --skip-pipeline
+```
+
+The table shows CPU inference latency that I measured on my test machine (Intel(R) Xeon(R) Processor, 8 logical cores, PyTorch `threads=8`, Python 3.13.5, PyTorch 2.16.0+cpu, Ultralytics 8.4.258, ONNX Runtime 1.32.0 CPUExecutionProvider). Each row uses a synthetic 1280x720 frame, `rect=False` so both runtimes process the same square tensor, 5 warmup runs, and 30 timed runs at 640 px (20 timed runs at 1024 px):
+
+| Image size | Runtime | Mean latency (ms) | p95 latency (ms) | FPS |
+| --- | --- | --- | --- | --- |
+| 640 px | PyTorch CPU | 43.2 | 50.4 | 23.13 |
+| 640 px | ONNX Runtime CPU | 48.7 | 66.3 | 20.55 |
+| 1024 px | PyTorch CPU | 120.9 | 140.9 | 8.27 |
+| 1024 px | ONNX Runtime CPU | 116.2 | 131.2 | 8.60 |
+
+On the example tank image (`docs/images/example_tank_aerorozvidka.jpg`, `rect=False`), PyTorch and ONNX Runtime return the same class (`tank`) with box IoU 1.0000 and confidence difference at most 0.000001 at both 640 px and 1024 px.
+
 ## Examples
 
 The images show detections of `models/my_model.pt` on drone footage from combat conditions. The images are in the `docs/images` directory.
@@ -328,11 +351,13 @@ Keyboard shortcuts:
 ├── scripts/
 │   ├── benchmark.py       Throughput benchmark
 │   ├── evaluate.py        Validation wrapper
+│   ├── export_onnx.py     ONNX export wrapper
 │   └── train.py           Training wrapper with Kaggle v2 defaults
 ├── tests/                 pytest suite and test setup instructions
 ├── Dockerfile             CPU image for the CLI
 ├── compose.yaml           Docker Compose service for the CLI
 ├── Makefile               Development commands
+├── requirements-export.txt Optional ONNX export and benchmark dependencies
 ├── pyproject.toml         Package metadata, dependencies and tool settings
 ├── .github/workflows/     CI and release workflows
 └── CHANGELOG.md           Notable changes for each release

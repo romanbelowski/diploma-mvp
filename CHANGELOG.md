@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 
 - Dataset template `data.yaml` and training/evaluation wrappers `scripts/train.py` and `scripts/evaluate.py` with the Kaggle v2 defaults.
+- ONNX export script `scripts/export_onnx.py`, optional `export` dependencies (`requirements-export.txt` and `pyproject.toml`), and PyTorch vs ONNX Runtime CPU latency and parity benchmarking in `scripts/benchmark.py`.
 
 ### Changed
 

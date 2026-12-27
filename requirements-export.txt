@@ -1,0 +1,3 @@
+# Optional dependencies for ONNX export and CPU runtime benchmarking.
+onnx>=1.16,<2
+onnxruntime>=1.19,<2
