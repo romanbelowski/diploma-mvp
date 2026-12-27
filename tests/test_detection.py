@@ -177,4 +177,18 @@ class TestYOLOv8Detector:
         assert mock_yolo.call_count == 3  # Initial load + download + load
         
         # Check that save was called on the downloaded model
-        mock_yolo.return_value.save.assert_called_once() 
+        mock_yolo.return_value.save.assert_called_once()
+
+
+def test_local_model_directory_is_preserved_when_switching(tmp_path, monkeypatch):
+    folder = tmp_path / "checkpoints"
+    folder.mkdir()
+    (folder / "first.pt").touch()
+    (folder / "second.pt").touch()
+    monkeypatch.chdir(tmp_path)
+    assert YOLOv8Detector.get_available_models(folder) == ["first", "second"]
+    with patch("core.detection.YOLO") as model:
+        detector = YOLOv8Detector(str(folder / "first.pt"))
+        assert detector.switch_model("second")
+        model.assert_called_with(str(folder / "second.pt"))
+        assert model.call_count == 2

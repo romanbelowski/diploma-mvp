@@ -86,7 +86,7 @@ class YOLOv8Detector:
         """
         try:
             # Try to find model in models directory
-            model_path = Path("models") / f"{model_name}.pt"
+            model_path = Path(self.model_path).parent / f"{model_name}.pt"
             if not model_path.exists():
                 # Try to download model
                 model = YOLO(model_name)
@@ -100,15 +100,14 @@ class YOLOv8Detector:
             return False
             
     @staticmethod
-    def get_available_models() -> List[str]:
+    def get_available_models(models_dir: Path = Path("models")) -> List[str]:
         """
         Get list of available models
         
         Returns:
             List of model names
         """
-        models_dir = Path("models")
         if not models_dir.exists():
             return []
             
-        return [f.stem for f in models_dir.glob("*.pt")] 
+        return sorted(f.stem for f in models_dir.glob("*.pt"))
