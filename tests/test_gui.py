@@ -95,3 +95,86 @@ def test_bad_configuration_does_not_silently_load_another_model(tmp_path):
     config_path.write_text("model:\n  path: missing.pt\n")
     with pytest.raises(FileNotFoundError, match="missing.pt"):
         app.load_gui_config(config_path)
+
+
+def test_idle_window_and_cancelled_file_dialog_leave_camera_closed(window_factory):
+    window = window_factory()
+    assert window.video_thread.source is None
+    assert not window.play_pause_action.isEnabled()
+    assert not window.screenshot_action.isEnabled()
+    with patch.object(app.QFileDialog, "getOpenFileName", return_value=("", "")):
+        window.open_action.trigger()
+    window.video_thread.start.assert_not_called()
+    assert window.video_thread.source is None
+
+
+def test_camera_requires_explicit_selection(window_factory):
+    window = window_factory()
+    window.config.set_video_config({"source": 2})
+    window.video_thread.start.assert_not_called()
+    window.camera_action.trigger()
+    window.video_thread.start.assert_called_once()
+    assert window.video_thread.source == 2
+    assert window.play_pause_action.isEnabled()
+    window.video_thread.finished.emit()
+    assert not window.play_pause_action.isEnabled()
+
+
+def test_file_selection_resets_playback_state(window_factory):
+    window = window_factory()
+    window.video_thread.pause()
+    with patch.object(app.QFileDialog, "getOpenFileName", return_value=("example.mp4", "")):
+        window.open_action.trigger()
+    assert window.video_thread.source == "example.mp4"
+    assert not window.video_thread.paused
+    window.video_thread.start.assert_called_once()
+
+
+def test_window_waits_for_a_slow_capture_to_close(window_factory):
+    window = window_factory()
+    with patch.object(window.video_thread, "stop", side_effect=[False, True]):
+        assert not window.close()
+        assert window.isVisible()
+        assert not window.isEnabled()
+        assert not window.stats_timer.isActive()
+        assert not window.resource_timer.isActive()
+        window.video_thread.finished.emit()
+        assert not window.isVisible()
+
+
+def test_failed_capture_is_released_once(qt):
+    with patch.object(app, "YOLOv8Detector"), patch.object(app.cv2, "VideoCapture") as capture:
+        capture.return_value.isOpened.return_value = False
+        worker = app.VideoThread("fixture.pt")
+        worker.set_source("missing.mp4")
+        worker.start()
+        assert worker.wait(3000)
+        assert worker.stop()
+        capture.return_value.release.assert_called_once_with()
+        assert worker.cap is None
+
+
+def test_interrupt_during_source_open_is_not_lost(qt):
+    from threading import Event
+
+    opening = Event()
+    proceed = Event()
+
+    def open_source():
+        opening.set()
+        return proceed.wait(3)
+
+    with patch.object(app, "YOLOv8Detector"), patch.object(app.cv2, "VideoCapture") as capture:
+        capture.return_value.isOpened.side_effect = open_source
+        capture.return_value.read.return_value = (False, None)
+        worker = app.VideoThread("fixture.pt")
+        worker.set_source(0)
+        worker.start()
+        try:
+            assert opening.wait(3)
+            worker.requestInterruption()
+        finally:
+            proceed.set()
+            assert worker.wait(3000)
+        capture.return_value.read.assert_not_called()
+        capture.return_value.release.assert_called_once_with()

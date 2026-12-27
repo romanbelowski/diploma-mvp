@@ -56,8 +56,7 @@ class VideoThread(QThread):
 
     def __init__(self, model_path=None, parent=None):
         super().__init__(parent)
-        self.running = False
-        self.source = 0  # Default - camera
+        self.source = None
         self.paused = False
         self.cap = None
         self.model_path = model_path or "models/my_model.pt"
@@ -83,16 +82,11 @@ class VideoThread(QThread):
         # Reset video state
         self.paused = False
         self.current_frame = 0
-        if self.cap is not None:
-            self.cap.release()
-        self.cap = None
 
     def stop(self):
-        """Stop the thread"""
-        self.running = False
-        if self.cap is not None:
-            self.cap.release()
-        self.wait()
+        """Request a stop without releasing the capture during a blocking read."""
+        self.requestInterruption()
+        return self.wait(1500)
 
     def pause(self):
         """Pause video playback"""
@@ -140,44 +134,49 @@ class VideoThread(QThread):
 
     def run(self):
         """Main video processing loop"""
-        if self.detector is None:
-            self.error_occurred.emit("Detector not initialized properly")
+        if self.source is None or self.isInterruptionRequested():
+            return
+        if self.detector is None or self.detector.model is None:
+            self.error_occurred.emit("Could not load the selected model.")
             return
 
-        # Try to convert source to number (for camera index)
         try:
-            source = int(self.source)
-        except ValueError:
-            source = self.source
+            self.cap = cv2.VideoCapture(self.source)
+            self._read_video()
+        except cv2.error as exc:
+            self.error_occurred.emit(f"Could not read video: {exc}")
+        finally:
+            if self.cap is not None:
+                self.cap.release()
+                self.cap = None
 
-        # Open video stream
-        self.cap = cv2.VideoCapture(source)
+    def _read_video(self):
+        """Read an open capture until the user stops playback or the source ends."""
         if not self.cap.isOpened():
-            self.error_occurred.emit(f"Error: Could not open video source {source}")
+            self.error_occurred.emit(f"Error: Could not open video source {self.source}")
             return
 
         # Get total frames for video files
-        if isinstance(source, str):
+        if isinstance(self.source, str):
             self.total_frames = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
         else:
             self.total_frames = 0  # Camera has no total frame count
 
-        self.running = True
         frames_count = 0
         start_time = cv2.getTickCount()
 
-        while self.running:
+        while not self.isInterruptionRequested():
             if not self.paused:
                 ret, frame = self.cap.read()
+                if self.isInterruptionRequested():
+                    break
                 if not ret:
                     # For files: return to the beginning
                     if isinstance(self.source, str) and os.path.isfile(self.source):
                         self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                         self.current_frame = 0
                         continue
-                    else:
-                        self.video_ended.emit()
-                        break
+                    break
 
                 self.current_frame += 1
                 self.process_frame(frame)
@@ -195,9 +194,6 @@ class VideoThread(QThread):
             # Small delay to reduce CPU load
             self.msleep(15)
 
-        if self.cap is not None:
-            self.cap.release()
-
     def switch_model(self, model_name: str):
         """Switch the detector's model"""
         if self.detector is not None:
@@ -213,6 +209,8 @@ class MainWindow(QMainWindow):
         self.config = config if config is not None else load_gui_config()
         self.system_monitor = SystemMonitor()
         self.video_thread = VideoThread(model_path=self.config.get_model_path(), parent=self)
+        self._closing = False
+        self.video_thread.finished.connect(self.on_thread_finished)
         self.video_thread.video_ended.connect(self.on_video_ended)
         self.video_thread.update_frame.connect(self.update_frame)
         self.video_thread.update_fps.connect(self.update_fps)
@@ -234,9 +232,8 @@ class MainWindow(QMainWindow):
         self.resource_timer.timeout.connect(self.update_resources)
         self.resource_timer.start(1000)  # Update every second
         
-        # Start video processing
-        self.start_video()
-        
+        self.set_playback_enabled(False)
+
     def setup_ui(self):
         """Setup user interface"""
         self.setWindowTitle("Система виявлення об'єктів на аерофотознімках")
@@ -248,9 +245,9 @@ class MainWindow(QMainWindow):
         main_layout = QVBoxLayout(self.central_widget)
         
         # Create video display
-        self.display_label = QLabel()
+        self.display_label = QLabel("Open a video file or select the camera to begin.")
         self.display_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.display_label.setStyleSheet("background-color: black;")
+        self.display_label.setStyleSheet("background-color: #17191c; color: #e5e7eb; padding: 8px;")
         self.display_label.setMinimumSize(640, 480)
         main_layout.addWidget(self.display_label)
         
@@ -277,6 +274,7 @@ class MainWindow(QMainWindow):
 
         # Store current frame and update class counts
         self.current_frame = frame.copy()
+        self.screenshot_action.setEnabled(True)
 
         # Reset class counts
         self.class_counts = {}
@@ -692,23 +690,48 @@ class MainWindow(QMainWindow):
         )
 
         if file_path:
-            self.video_thread.stop()
-            self.video_thread.set_source(file_path)
-            self.start_video()
-            self.statusBar().showMessage(f"Відкрито файл: {file_path}")
+            self.start_video(file_path)
 
     def use_camera(self):
-        """Use camera as video source"""
-        self.video_thread.stop()
-        self.video_thread.set_source(0)  # Camera index
-        self.start_video()
-        self.statusBar().showMessage("Використовується камера")
+        """Open the configured camera only after an explicit selection."""
+        self.start_video(self.config.get_video_config()["source"])
 
-    def start_video(self):
-        """Start video processing"""
-        if not self.video_thread.isRunning():
-            self.video_thread.start()
-            self.statusBar().showMessage("Обробка відео запущена")
+    def set_playback_enabled(self, enabled):
+        """Keep playback controls inactive until a source has been selected."""
+        self.play_pause_action.setEnabled(enabled)
+        self.prev_frame_action.setEnabled(enabled)
+        self.next_frame_action.setEnabled(enabled)
+        self.start_stop_action.setEnabled(enabled)
+        self.screenshot_action.setEnabled(enabled and self.current_frame is not None)
+
+    def start_video(self, source):
+        """Switch sources only after the previous capture has been released."""
+        if not self.video_thread.stop():
+            self.statusBar().showMessage("Still closing the previous source. Please try again.")
+            return
+        self.current_frame = None
+        self.class_counts.clear()
+        self.display_label.setText("Opening video…")
+        self.update_fps(0)
+        self.video_thread.set_source(source)
+        self.play_pause_action.setText("Pause")
+        self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-pause"))
+        self.set_playback_enabled(True)
+        self.video_thread.start()
+        self.statusBar().showMessage(f"Source: {source}")
+
+    def on_thread_finished(self):
+        """An earlier source can finish just before another one starts."""
+        if self.video_thread.isRunning():
+            return
+        if self._closing:
+            self.close()
+            return
+        self.set_playback_enabled(False)
+        self.update_fps(0)
+        self.statusBar().clearMessage()
+        if self.current_frame is None:
+            self.display_label.setText("Open a video file or select the camera to begin.")
 
     def toggle_processing(self):
         """Toggle object detection processing"""
@@ -744,20 +767,19 @@ class MainWindow(QMainWindow):
 
     def show_error(self, message: str):
         """Display error message to user"""
-        QMessageBox.critical(self, "Error", message)
-        # If it's a critical error, disable processing
-        if "Failed to initialize model" in message:
-            self.toggle_processing()
+        if not self._closing:
+            QMessageBox.critical(self, "Error", message)
 
     def closeEvent(self, event):
-        """Handle window close event"""
-        # Stop video thread
-        self.video_thread.stop()
-
-        # Stop timers
+        """Defer closing if the capture backend is still returning from a read."""
+        self._closing = True
         self.stats_timer.stop()
         self.resource_timer.stop()
-
+        if not self.video_thread.stop():
+            self.setEnabled(False)
+            self.statusBar().showMessage("Closing video source…")
+            event.ignore()
+            return
         event.accept()
 
     def toggle_play_pause(self):
