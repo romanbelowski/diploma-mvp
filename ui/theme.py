@@ -69,13 +69,20 @@ def get_class_color(
     return FALLBACK_PALETTE_BGR[index]
 
 
+RESOURCE_WARN_PERCENT = 75.0
+RESOURCE_CRITICAL_PERCENT = 90.0
+RESOURCE_TEXT_NORMAL = "#6E7B8B"  # Neutral steel grey for normal load and unavailable readouts.
+RESOURCE_TEXT_WARN = "#D97706"
+RESOURCE_TEXT_CRITICAL = "#DC2626"
+
+
 def resource_bar_chunk_color(percent: float) -> str:
-    """ISA-101 resource color: neutral steel for normal, amber/red only for abnormal load."""
-    if percent >= 90.0:
-        return "#DC2626"
-    if percent >= 75.0:
-        return "#D97706"
-    return "#6E7B8B"
+    """ISA-101 resource text colour: neutral grey, amber at >=75%, red at >=90%."""
+    if percent >= RESOURCE_CRITICAL_PERCENT:
+        return RESOURCE_TEXT_CRITICAL
+    if percent >= RESOURCE_WARN_PERCENT:
+        return RESOURCE_TEXT_WARN
+    return RESOURCE_TEXT_NORMAL
 
 
 def format_frame_time(frame_index: int, fps: float) -> str:
@@ -408,20 +415,6 @@ QListWidget#eventLog {
 QListWidget#eventLog::item {
     padding: 2px 4px;
     border-bottom: 1px solid #181E27;
-}
-
-QProgressBar {
-    background-color: #11151B;
-    border: 1px solid #252C37;
-    border-radius: 3px;
-    height: 7px;
-    text-align: center;
-    color: transparent;
-}
-
-QProgressBar::chunk {
-    background-color: #6E7B8B;
-    border-radius: 2px;
 }
 
 QStatusBar {

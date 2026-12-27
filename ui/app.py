@@ -41,7 +41,6 @@ from PyQt6.QtWidgets import (
     QListWidget,
     QMainWindow,
     QMessageBox,
-    QProgressBar,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -61,6 +60,7 @@ from core.detection import YOLOv8Detector
 from core.system_monitor import SystemMonitor
 from core.tracking import Tracker
 from ui.theme import (
+    RESOURCE_TEXT_NORMAL,
     STATE_STYLES,
     AppState,
     TrackEventLog,
@@ -537,9 +537,13 @@ class MainWindow(QMainWindow):
         self.fps_label.setObjectName("statusSegment")
         bar.addPermanentWidget(self.fps_label)
 
-        self.resource_status_label = QLabel("CPU 0% · RAM 0%")
-        self.resource_status_label.setObjectName("statusSegment")
-        bar.addPermanentWidget(self.resource_status_label)
+        # Resource readouts live only in the status bar; each is coloured by ISA-101 load.
+        self.cpu_status_label = self._status_segment("CPU --%")
+        self.ram_status_label = self._status_segment("RAM --%")
+        self.gpu_status_label = self._status_segment("GPU n/a")
+        for label in (self.cpu_status_label, self.ram_status_label, self.gpu_status_label):
+            bar.addPermanentWidget(label)
+        self._set_resource_readout(self.gpu_status_label, "GPU n/a", None)
 
     def setup_shortcuts(self):
         """Register additional keyboard shortcuts not bound to toolbar actions."""
@@ -737,52 +741,6 @@ class MainWindow(QMainWindow):
 
         log_group.setLayout(log_layout)
         settings_layout.addWidget(log_group)
-
-        # 5. Compact system resources group (ISA-101 grey-normal bars)
-        res_group = QGroupBox("SYSTEM RESOURCES")
-        res_layout = QGridLayout()
-        res_layout.setHorizontalSpacing(8)
-        res_layout.setVerticalSpacing(5)
-
-        self.cpu_label = QLabel("CPU: 0%")
-        self.cpu_label.setObjectName("monoValue")
-        self.cpu_bar = QProgressBar()
-        self.cpu_bar.setRange(0, 100)
-        self.cpu_bar.setValue(0)
-        res_layout.addWidget(self.cpu_label, 0, 0)
-        res_layout.addWidget(self.cpu_bar, 0, 1)
-
-        self.ram_label = QLabel("RAM: 0%")
-        self.ram_label.setObjectName("monoValue")
-        self.ram_bar = QProgressBar()
-        self.ram_bar.setRange(0, 100)
-        self.ram_bar.setValue(0)
-        res_layout.addWidget(self.ram_label, 1, 0)
-        res_layout.addWidget(self.ram_bar, 1, 1)
-
-        if self.system_monitor.gpu_available:
-            self.gpu_label = QLabel("GPU: 0%")
-            self.gpu_label.setObjectName("monoValue")
-            self.gpu_bar = QProgressBar()
-            self.gpu_bar.setRange(0, 100)
-            self.gpu_bar.setValue(0)
-            res_layout.addWidget(self.gpu_label, 2, 0)
-            res_layout.addWidget(self.gpu_bar, 2, 1)
-
-            self.gpu_mem_label = QLabel("VRAM: 0%")
-            self.gpu_mem_label.setObjectName("monoValue")
-            self.gpu_mem_bar = QProgressBar()
-            self.gpu_mem_bar.setRange(0, 100)
-            self.gpu_mem_bar.setValue(0)
-            res_layout.addWidget(self.gpu_mem_label, 3, 0)
-            res_layout.addWidget(self.gpu_mem_bar, 3, 1)
-        else:
-            self.gpu_label = QLabel("GPU: N/A (CPU mode)")
-            self.gpu_label.setStyleSheet("color: #7D8998; font-size: 10px;")
-            res_layout.addWidget(self.gpu_label, 2, 0, 1, 2)
-
-        res_group.setLayout(res_layout)
-        settings_layout.addWidget(res_group)
 
         settings_layout.addStretch()
         scroll.setWidget(settings_container)
@@ -1024,42 +982,34 @@ class MainWindow(QMainWindow):
         self.event_log_list.clear()
         self.update_statistics()
 
-    def _apply_bar_color(self, bar: QProgressBar, percent: float):
-        chunk = resource_bar_chunk_color(percent)
-        bar.setStyleSheet(
-            f"QProgressBar::chunk {{ background-color: {chunk}; border-radius: 2px; }}"
-        )
+    @staticmethod
+    def _status_segment(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("statusSegment")
+        return label
+
+    @staticmethod
+    def _set_resource_readout(label: QLabel, text: str, percent: float | None) -> None:
+        """Show a resource readout coloured by ISA-101 thresholds (grey / amber / red)."""
+        colour = RESOURCE_TEXT_NORMAL if percent is None else resource_bar_chunk_color(percent)
+        label.setText(text)
+        label.setStyleSheet(f"color: {colour};")
 
     def update_resources(self):
-        """Update ISA-101 resource monitors and status bar summary."""
+        """Refresh the CPU/RAM/GPU readouts in the status bar."""
         metrics = self.system_monitor.get_all_metrics()
 
         cpu_usage = float(metrics.get("cpu", 0.0))
-        self.cpu_label.setText(f"CPU: {cpu_usage:.0f}%")
-        self.cpu_bar.setValue(int(cpu_usage))
-        self._apply_bar_color(self.cpu_bar, cpu_usage)
+        self._set_resource_readout(self.cpu_status_label, f"CPU {cpu_usage:.0f}%", cpu_usage)
 
         ram_usage = float(metrics.get("ram", 0.0))
-        self.ram_label.setText(f"RAM: {ram_usage:.0f}%")
-        self.ram_bar.setValue(int(ram_usage))
-        self._apply_bar_color(self.ram_bar, ram_usage)
+        self._set_resource_readout(self.ram_status_label, f"RAM {ram_usage:.0f}%", ram_usage)
 
         if self.system_monitor.gpu_available:
             gpu_usage = float(metrics.get("gpu", 0.0))
-            self.gpu_label.setText(f"GPU: {gpu_usage:.0f}%")
-            self.gpu_bar.setValue(int(gpu_usage))
-            self._apply_bar_color(self.gpu_bar, gpu_usage)
-
-            gpu_mem = float(metrics.get("gpu_memory", 0.0))
-            self.gpu_mem_label.setText(f"VRAM: {gpu_mem:.0f}%")
-            self.gpu_mem_bar.setValue(int(gpu_mem))
-            self._apply_bar_color(self.gpu_mem_bar, gpu_mem)
-
-            self.resource_status_label.setText(
-                f"CPU {cpu_usage:.0f}% · RAM {ram_usage:.0f}% · GPU {gpu_usage:.0f}%"
-            )
+            self._set_resource_readout(self.gpu_status_label, f"GPU {gpu_usage:.0f}%", gpu_usage)
         else:
-            self.resource_status_label.setText(f"CPU {cpu_usage:.0f}% · RAM {ram_usage:.0f}%")
+            self._set_resource_readout(self.gpu_status_label, "GPU n/a", None)
 
     def update_fps(self, fps: float):
         """Update FPS readout in status bar."""

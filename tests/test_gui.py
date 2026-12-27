@@ -43,7 +43,7 @@ def window_factory(qt):
 def test_window_lifecycle(window_factory):
     window = window_factory()
     assert window.isVisible()
-    assert window.gpu_bar.isVisible()
+    assert window.gpu_status_label.text() == "GPU n/a"
     assert window.stats_timer.isActive()
     assert window.resource_timer.isActive()
 
@@ -59,9 +59,10 @@ def test_window_without_gpu_monitoring(window_factory):
     window = window_factory(gpu_available=False)
     window.system_monitor.get_all_metrics.return_value = {"cpu": 4.0, "ram": 20.0}
     window.update_resources()
-    assert window.gpu_label.isVisible()
-    assert window.cpu_bar.value() == 4
-    assert window.ram_bar.value() == 20
+    assert window.cpu_status_label.text() == "CPU 4%"
+    assert window.ram_status_label.text() == "RAM 20%"
+    assert window.gpu_status_label.text() == "GPU n/a"
+    assert not hasattr(window, "cpu_bar")
 
 
 def test_default_config_is_independent_of_working_directory(monkeypatch, tmp_path):

@@ -65,7 +65,7 @@ def test_class_color_mapping_and_fallback():
     assert len(unknown_a) == 3
 
 
-def test_isa101_resource_bar_thresholds():
+def test_isa101_resource_thresholds():
     normal = resource_bar_chunk_color(40.0)
     warn = resource_bar_chunk_color(80.0)
     critical = resource_bar_chunk_color(95.0)
@@ -202,3 +202,32 @@ def test_snapshot_saves_without_blocking_dialog(window):
     window.take_screenshot()
     saved = list(window.snapshot_dir.glob("snapshot_*.png"))
     assert len(saved) == 1
+
+
+def test_sidebar_has_no_system_resources_panel(window):
+    from PyQt6.QtWidgets import QGroupBox, QProgressBar
+
+    titles = {box.title() for box in window.findChildren(QGroupBox)}
+    assert "SYSTEM RESOURCES" not in titles
+    assert window.findChildren(QProgressBar) == []
+
+
+def test_status_bar_resource_readouts_follow_isa101_colours(window):
+    window.system_monitor.get_all_metrics.return_value = {"cpu": 40.0, "ram": 80.0}
+    window.update_resources()
+    assert window.cpu_status_label.text() == "CPU 40%"
+    assert window.ram_status_label.text() == "RAM 80%"
+    assert window.gpu_status_label.text() == "GPU n/a"
+    assert resource_bar_chunk_color(40.0) in window.cpu_status_label.styleSheet()
+    assert resource_bar_chunk_color(80.0) in window.ram_status_label.styleSheet()
+    assert resource_bar_chunk_color(95.0) != resource_bar_chunk_color(80.0)
+
+    window.system_monitor.gpu_available = True
+    window.system_monitor.get_all_metrics.return_value = {
+        "cpu": 10.0,
+        "ram": 20.0,
+        "gpu": 95.0,
+    }
+    window.update_resources()
+    assert window.gpu_status_label.text() == "GPU 95%"
+    assert resource_bar_chunk_color(95.0) in window.gpu_status_label.styleSheet()

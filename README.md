@@ -46,7 +46,7 @@ python main.py
 python -m ui.app --config config.yaml --model models/my_model.pt
 ```
 
-The interface uses a dark low-glare layout with a video-dominant viewport, color-blind-safe class coding (`car`, `ifv`, `person`, `tank`), live per-class and unique-track legend, first-seen track event log, ISA-101 resource indicators, and a telemetry status bar (state, model/device, frame/time, latency, FPS).
+The interface uses a dark low-glare layout with a video-dominant viewport, color-blind-safe class coding (`car`, `ifv`, `person`, `tank`), live per-class and unique-track legend, first-seen track event log, and a telemetry status bar (state, model/device, frame/time, latency, FPS, and CPU/RAM/GPU load coloured by ISA-101 thresholds).
 
 Keyboard shortcuts:
 
