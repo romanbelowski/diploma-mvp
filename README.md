@@ -28,6 +28,10 @@ The system addresses the unique challenges presented by drone-acquired data, inc
 *   **PyQt6** 
 
 
+## Tests
+
+See the [Python 3.11 test setup](tests/README.md) to run the suite locally without a GPU or display.
+
 ## License
 
 This project is available under dual licensing terms:

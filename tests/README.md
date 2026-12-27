@@ -1,89 +1,47 @@
-# Unit Tests for Aerial Object Detection System
+# Running the tests
 
-This directory contains unit tests for the core modules of the aerial object detection system.
+Run the commands from the repository root. The suite uses Qt's offscreen
+platform and simulated inputs. No physical camera, display or GPU is required.
+Keep the checked-in model files in place because startup tests verify their paths.
 
-## Test Structure
+## Linux setup
 
-- `conftest.py` - Shared fixtures for all tests
-- `test_utils.py` - Utility functions for testing
-- `test_*.py` - Individual test modules for each core component
-- `run_tests.py` - Script to run all tests
-- `pytest.ini` - Configuration for pytest
-- `resources/` - Directory for test resources
-
-## Running Tests
-
-### Virtual Environment Setup
-
-**IMPORTANT:** Always use a virtual environment to run tests. This ensures proper isolation and dependency management.
-
-If you haven't created a virtual environment yet:
-```bash
-# Navigate to the project root directory
-python -m venv venv
-
-# Activate the virtual environment
-# On Windows:
-venv\Scripts\activate
-# On Linux/Mac:
-source venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
-```
-
-### Running All Tests
-
-To run all tests, navigate to the tests directory and run:
+Use Python 3.11. On a minimal Ubuntu 24.04 installation, install the shared
+libraries used by Qt and OpenCV first.
 
 ```bash
-# Make sure your virtual environment is activated
-python run_tests.py
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0t64 libegl1 libxkbcommon0
 ```
 
-### Running with Code Coverage
-
-To run tests with code coverage reporting:
+Create a virtual environment and install the CPU versions used in CI.
+The development requirements include the application dependencies.
 
 ```bash
-# Make sure your virtual environment is activated
-python run_tests.py --coverage
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0 torchvision==0.23.0
+python -m pip install -r requirements-dev.txt
+python -m pip check
 ```
 
-This will generate a coverage report in the `coverage_report` directory. Open `coverage_report/index.html` in a browser to view the detailed report.
-
-### Running Specific Tests
-
-To run a specific test module:
+## Run the suite
 
 ```bash
-# Make sure your virtual environment is activated
-pytest test_config.py -v
+export QT_QPA_PLATFORM=offscreen
+python -m pytest -q --cov=core --cov-report=term-missing
 ```
 
-To run a specific test class or method:
+The [CI workflow](../.github/workflows/ci.yml) runs this command for pushes
+and pull requests to `main`. The coverage report lists untested lines in
+`core/`. It does not measure model accuracy.
+
+To run just the configuration tests or generate a local HTML report, use
+the following commands in the same environment.
 
 ```bash
-# Make sure your virtual environment is activated
-pytest test_config.py::TestConfig -v
-pytest test_config.py::TestConfig::test_init_default -v
+python -m pytest -q tests/test_config.py
+python -m pytest -q --cov=core --cov-report=html
 ```
 
-## Writing New Tests
-
-When adding new features, please ensure to add corresponding tests:
-
-1. Create a new test file following the naming convention `test_*.py`
-2. Use the existing test modules as templates
-3. Follow the same structure using pytest fixtures and test classes
-4. Run the tests to ensure they pass
-
-## Test Dependencies
-
-The tests require the following packages:
-
-- pytest
-- pytest-cov
-- pytest-mock
-
-These are included in the project's requirements.txt file. 
+Open `htmlcov/index.html` to browse the report.
