@@ -1,5 +1,9 @@
 # Automated Object Detection System for Drone Imagery Using YOLOv8
 
+[![CI](https://github.com/romanbelowski/diploma-mvp/actions/workflows/ci.yml/badge.svg)](https://github.com/romanbelowski/diploma-mvp/actions/workflows/ci.yml)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+
 A minimal viable prototype (MVP) for an automated object detection system designed specifically for aerial images captured by drones. This system utilizes a custom-trained YOLOv8 model to identify objects in drone footage.
 
 ## Overview
@@ -89,6 +93,32 @@ docker compose run --rm detector /data/in/clip.mp4 --track --output /data/out --
 ```
 
 Results (annotated video and `detections.json`) appear in `./out`.
+
+## Development
+
+Install the package in editable mode with development tools (exposes the `diploma-detect` CLI entry point):
+
+```bash
+make install-dev
+diploma-detect --help
+```
+
+Common targets:
+
+```bash
+make lint          # ruff check + format check
+make format        # auto-format and fix lint issues
+make typecheck     # mypy on core/
+make test          # pytest with coverage (offscreen Qt)
+make docker-build  # build the CPU Docker image
+```
+
+Pre-commit hooks (ruff, mypy, YAML and whitespace checks):
+
+```bash
+pre-commit install
+pre-commit run --all-files
+```
 
 ## License
 
