@@ -13,10 +13,10 @@ class Visualizer:
     def __init__(self):
         # Default colors for different classes
         self.colors = {
-            "Танк": (0, 0, 255),      # Red
-            "БТР/БМП": (255, 0, 0),   # Blue
-            "Авто": (0, 255, 255),    # Yellow
-            "Людина": (0, 255, 0),    # Green
+            "tank": (0, 0, 255),      # Red
+            "ifv": (255, 0, 0),       # Blue
+            "car": (0, 255, 255),     # Yellow
+            "person": (0, 255, 0),    # Green
         }
         self.default_color = (255, 255, 255)  # White
         
@@ -43,12 +43,9 @@ class Visualizer:
         Returns:
             Frame with detections drawn
         """
-        if enabled_classes is None:
-            enabled_classes = list(self.colors.keys())
-            
         for det in detections:
             cls_name = det['class_name']
-            if cls_name not in enabled_classes:
+            if enabled_classes is not None and cls_name not in enabled_classes:
                 continue
                 
             # Get bounding box and confidence
@@ -92,12 +89,9 @@ class Visualizer:
         Returns:
             Frame with tracks drawn
         """
-        if enabled_classes is None:
-            enabled_classes = list(self.colors.keys())
-            
         for track in tracks:
             cls_name = track['class_name']
-            if cls_name not in enabled_classes:
+            if enabled_classes is not None and cls_name not in enabled_classes:
                 continue
                 
             # Get bounding box and trajectory
@@ -115,12 +109,9 @@ class Visualizer:
                 # Limit trajectory length
                 trajectory = trajectory[-self.trajectory_length:]
                 
-                # Draw trajectory points
-                for i in range(1, len(trajectory)):
-                    cv2.line(frame,
-                            (int(trajectory[i-1][0]), int(trajectory[i-1][1])),
-                            (int(trajectory[i][0]), int(trajectory[i][1])),
-                            color, 2)
+                if len(trajectory) >= 2:
+                    pts = np.asarray(trajectory, dtype=np.int32).reshape((-1, 1, 2))
+                    cv2.polylines(frame, [pts], isClosed=False, color=color, thickness=2)
             
             # Draw track ID
             track_id = track.get('id', '?')

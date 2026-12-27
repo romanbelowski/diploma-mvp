@@ -127,10 +127,10 @@ def test_detector_forwards_thresholds_to_the_model():
 
         frame = np.zeros((32, 32, 3), dtype=np.uint8)
         detector.detect(frame)
-        model.assert_called_with(frame, verbose=False)
+        model.assert_called_with(frame, verbose=False, imgsz=640)
 
         detector.detect(frame, conf=0.6, iou=0.2)
-        model.assert_called_with(frame, verbose=False, conf=0.6, iou=0.2)
+        model.assert_called_with(frame, verbose=False, imgsz=640, conf=0.6, iou=0.2)
 
 
 def test_tracker_keeps_ids_across_frames():

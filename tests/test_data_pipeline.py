@@ -251,3 +251,36 @@ class TestVideoSource:
         
         # Should have 2 frames
         assert len(frames) == 2 
+
+def test_real_video_file_read_seek_and_properties(tmp_path):
+    """Exercise VideoSource against an actual OpenCV-written video file."""
+    video_path = tmp_path / "tiny.avi"
+    writer = cv2.VideoWriter(
+        str(video_path), cv2.VideoWriter_fourcc(*"MJPG"), 10.0, (64, 48)
+    )
+    assert writer.isOpened()
+    for i in range(5):
+        frame = np.full((48, 64, 3), i * 40, dtype=np.uint8)
+        writer.write(frame)
+    writer.release()
+
+    source = VideoSource(str(video_path))
+    assert source.open() is True
+    props = source.get_properties()
+    assert props["width"] == 64
+    assert props["height"] == 48
+    assert props["total_frames"] == 5
+
+    ret, frame0 = source.read()
+    assert ret is True
+    assert frame0.shape == (48, 64, 3)
+
+    assert source.seek(3) is True
+    assert source.seek(99) is False
+    ret, frame3 = source.read()
+    assert ret is True
+    # Frame 3 was written with intensity 120 (allow JPEG compression tolerance)
+    assert abs(float(frame3.mean()) - 120.0) < 10.0
+
+    source.close()
+    assert source.cap is None

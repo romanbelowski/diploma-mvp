@@ -1,275 +1,162 @@
-"""
-Unit tests for the tracking module.
-"""
+"""Behavioral multi-frame tests for the SORT-style Kalman tracker."""
 
-import pytest
+import math
 import numpy as np
-from unittest.mock import patch, MagicMock
-import os
-from pathlib import Path
+import pytest
 
-from core.tracking import Tracker, Track
-from tests.test_utils import create_test_image
+from core.tracking import Tracker
 
-class TestTrack:
-    """Tests for the Track class"""
-    
-    def test_init(self):
-        """Test initialization"""
-        # Create mock Kalman filter
-        mock_kalman = MagicMock()
-        
-        # Create track
-        track = Track(id=1, kalman=mock_kalman, class_name='Танк')
-        
-        # Check initialization
-        assert track.id == 1
-        assert track.kalman == mock_kalman
-        assert track.class_name == 'Танк'
-        assert track.age == 0
-        assert track.hits == 0
-        assert track.time_since_update == 0
-        assert track.trajectory == []
-        
-    def test_init_with_params(self):
-        """Test initialization with custom parameters"""
-        # Create mock Kalman filter
-        mock_kalman = MagicMock()
-        
-        # Create track with custom parameters
-        track = Track(
-            id=2,
-            kalman=mock_kalman,
-            class_name='БТР/БМП',
-            age=5,
-            hits=3,
-            time_since_update=1,
-            trajectory=[(100, 100), (101, 101)]
-        )
-        
-        # Check initialization
-        assert track.id == 2
-        assert track.kalman == mock_kalman
-        assert track.class_name == 'БТР/БМП'
-        assert track.age == 5
-        assert track.hits == 3
-        assert track.time_since_update == 1
-        assert track.trajectory == [(100, 100), (101, 101)]
 
-class TestTracker:
-    """Tests for the Tracker class"""
-    
-    def test_init(self):
-        """Test initialization"""
-        # Create tracker with default parameters
+def _det(x1, y1, x2, y2, class_name="car", confidence=0.9):
+    return {
+        "bbox": (float(x1), float(y1), float(x2), float(y2)),
+        "class_name": class_name,
+        "confidence": confidence,
+    }
+
+
+class TestTrackerGeometry:
+    def test_bbox_state_round_trip(self):
         tracker = Tracker()
-        
-        # Check default initialization
-        assert tracker.max_age == 30
-        assert tracker.min_hits == 3
-        assert tracker.iou_threshold == 0.3
+        bbox = (40.0, 60.0, 140.0, 120.0)
+        z = tracker._convert_bbox_to_z(bbox)
+        state = np.vstack([z, np.zeros((3, 1))])
+        restored = tracker._convert_x_to_bbox(state)
+        assert restored == pytest.approx(bbox, abs=1e-4)
+
+    def test_iou_identical_partial_and_disjoint(self):
+        tracker = Tracker()
+        box = (0.0, 0.0, 100.0, 100.0)
+        assert tracker._iou(box, box) == pytest.approx(1.0)
+        assert tracker._iou(box, (50.0, 0.0, 150.0, 100.0)) == pytest.approx(1.0 / 3.0)
+        assert tracker._iou(box, (200.0, 200.0, 300.0, 300.0)) == 0.0
+        assert tracker._iou((10.0, 10.0, 10.0, 10.0), box) == 0.0
+
+
+
+    def test_iou_batch_matches_scalar_iou_and_handles_empty(self):
+        tracker = Tracker()
+        dets = np.array([[0, 0, 100, 100], [50, 0, 150, 100], [200, 200, 250, 250]], dtype=float)
+        trks = np.array([[0, 0, 100, 100], [25, 0, 125, 100]], dtype=float)
+        matrix = tracker._iou_batch(dets, trks)
+        assert matrix.shape == (3, 2)
+        for i, d in enumerate(dets):
+            for j, t in enumerate(trks):
+                assert matrix[i, j] == pytest.approx(tracker._iou(tuple(d), tuple(t)), abs=1e-6)
+        assert tracker._iou_batch(np.empty((0, 4)), trks).shape == (0, 2)
+        assert tracker._iou_batch(dets, np.empty((0, 4))).shape == (3, 0)
+
+
+class TestTrackerMultiFrame:
+    def test_id_persists_across_moving_frames_and_confirms_at_min_hits(self):
+        tracker = Tracker(max_age=5, min_hits=3, iou_threshold=0.3)
+
+        # Frame 1: newly created track has hits=0, not confirmed yet
+        confirmed = tracker.update([_det(100, 100, 160, 140)])
+        assert confirmed == []
+        active = tracker.active_tracks()
+        assert len(active) == 1
+        first_id = active[0]["id"]
+
+        # Frames 2 & 3: hits reach 1 then 2 (still < min_hits=3)
+        assert tracker.update([_det(105, 102, 165, 142)]) == []
+        assert tracker.update([_det(110, 104, 170, 144)]) == []
+
+        # Frame 4: hits == 3 -> confirmed with the exact same ID and trajectory length 4
+        confirmed = tracker.update([_det(115, 106, 175, 146)])
+        assert len(confirmed) == 1
+        assert confirmed[0]["id"] == first_id
+        assert confirmed[0]["class_name"] == "car"
+        assert len(confirmed[0]["trajectory"]) == 4
+
+        # Continue moving for 6 more frames -> ID stays stable
+        for step in range(5, 11):
+            x = 100 + step * 5
+            y = 100 + step * 2
+            confirmed = tracker.update([_det(x, y, x + 60, y + 40)])
+            assert len(confirmed) == 1
+            assert confirmed[0]["id"] == first_id
+            assert len(confirmed[0]["trajectory"]) == step
+
+    def test_track_expires_after_max_age_without_detections(self):
+        tracker = Tracker(max_age=3, min_hits=1, iou_threshold=0.3)
+        tracker.update([_det(50, 50, 110, 90)])
+        confirmed = tracker.update([_det(52, 50, 112, 90)])
+        assert len(confirmed) == 1
+        track_id = confirmed[0]["id"]
+
+        # 2 missed frames: still alive (time_since_update 1, 2 < max_age=3)
+        assert len(tracker.update([])) == 1
+        assert tracker.active_tracks() == []
+        assert len(tracker.update([])) == 1
+
+        # 3rd missed frame: time_since_update == max_age -> pruned
+        assert tracker.update([]) == []
+        assert tracker.tracks == []
+
+        # Reappearing detection gets a new ID
+        tracker.update([_det(52, 50, 112, 90)])
+        assert tracker.active_tracks()[0]["id"] != track_id
+
+    def test_low_iou_detection_does_not_match_existing_track(self):
+        tracker = Tracker(max_age=5, min_hits=1, iou_threshold=0.5)
+        tracker.update([_det(0, 0, 50, 50, class_name="person")])
+        # Slightly overlapping box with IoU < 0.5 must start a new track
+        tracker.update([_det(35, 35, 85, 85, class_name="person")])
+        ids = {t.id for t in tracker.tracks}
+        assert len(ids) == 2
+
+    def test_two_crossing_objects_keep_distinct_persistent_ids(self):
+        tracker = Tracker(max_age=10, min_hits=2, iou_threshold=0.2)
+
+        # Object A moves left->right at y=100; Object B moves top->bottom at x=200
+        # They cross near (200, 100) around frame 5.
+        trajectories = {
+            "A": [(100 + i * 20, 100, 140 + i * 20, 140) for i in range(11)],
+            "B": [(200, 0 + i * 20, 240, 40 + i * 20) for i in range(11)],
+        }
+
+        id_a = id_b = None
+        for i in range(11):
+            dets = [
+                _det(*trajectories["A"][i], class_name="car"),
+                _det(*trajectories["B"][i], class_name="tank"),
+            ]
+            tracker.update(dets)
+            active = tracker.active_tracks()
+            assert len(active) == 2
+            by_cls = {t["class_name"]: t["id"] for t in active}
+            if i == 0:
+                id_a, id_b = by_cls["car"], by_cls["tank"]
+                assert id_a != id_b
+            else:
+                assert by_cls["car"] == id_a
+                assert by_cls["tank"] == id_b
+
+    def test_reset_clears_tracks_and_restarts_ids(self):
+        tracker = Tracker(max_age=5, min_hits=1)
+        tracker.update([_det(10, 10, 60, 60)])
+        tracker.update([_det(12, 10, 62, 60)])
+        assert tracker.next_id == 1
+        assert tracker.frame_count == 2
+
+        tracker.reset()
         assert tracker.tracks == []
         assert tracker.frame_count == 0
         assert tracker.next_id == 0
-        
-        # Create tracker with custom parameters
-        tracker = Tracker(max_age=50, min_hits=5, iou_threshold=0.5)
-        
-        # Check custom initialization
-        assert tracker.max_age == 50
-        assert tracker.min_hits == 5
-        assert tracker.iou_threshold == 0.5
-    
-    def test_create_kalman_filter(self):
-        """Test Kalman filter creation"""
-        tracker = Tracker()
-        
-        # Create a Kalman filter
-        bbox = (100, 100, 200, 200)  # x1, y1, x2, y2
-        kf = tracker._create_kalman_filter(bbox)
-        
-        # Check Kalman filter
-        assert kf.dim_x == 7  # State vector size
-        assert kf.dim_z == 4  # Measurement vector size
-        
-        # Check initial state
-        expected_z = tracker._convert_bbox_to_z(bbox)
-        assert np.array_equal(kf.x[:4], expected_z)
-    
-    def test_convert_bbox_to_z(self):
-        """Test bounding box to measurement conversion"""
-        tracker = Tracker()
-        
-        # Convert bbox to measurement
-        bbox = (100, 100, 200, 200)  # x1, y1, x2, y2
-        z = tracker._convert_bbox_to_z(bbox)
-        
-        # Check conversion
-        # x = (x1 + x2) / 2 = 150
-        # y = (y1 + y2) / 2 = 150
-        # s = width * height = 100 * 100 = 10000
-        # r = width / height = 1.0
-        expected_z = np.array([150, 150, 10000, 1.0]).reshape((4, 1))
-        assert np.array_equal(z, expected_z)
-    
-    def test_convert_x_to_bbox(self):
-        """Test state vector to bounding box conversion"""
-        tracker = Tracker()
-        
-        # Create a state vector
-        # x = 150, y = 150, s = 10000, r = 1.0
-        x = np.array([150, 150, 10000, 1.0, 0, 0, 0]).reshape((7, 1))
-        
-        # Convert to bbox
-        bbox = tracker._convert_x_to_bbox(x)
-        
-        # Check conversion
-        # For a square with area 10000 and ratio 1, width and height are 100
-        # Centered at (150, 150), bbox should be (100, 100, 200, 200)
-        expected_bbox = (100., 100., 200., 200.)  # x1, y1, x2, y2
-        
-        # Using almost equal for floating point comparison
-        assert bbox[0] == pytest.approx(expected_bbox[0], 0.1)
-        assert bbox[1] == pytest.approx(expected_bbox[1], 0.1)
-        assert bbox[2] == pytest.approx(expected_bbox[2], 0.1)
-        assert bbox[3] == pytest.approx(expected_bbox[3], 0.1)
-    
-    def test_iou(self):
-        """Test IoU calculation"""
-        tracker = Tracker()
-        
-        # Test perfect overlap
-        bbox1 = (100, 100, 200, 200)
-        bbox2 = (100, 100, 200, 200)
-        iou = tracker._iou(bbox1, bbox2)
-        assert iou == 1.0
-        
-        # Test no overlap
-        bbox1 = (100, 100, 200, 200)
-        bbox2 = (300, 300, 400, 400)
-        iou = tracker._iou(bbox1, bbox2)
-        assert iou == 0.0
-        
-        # Test partial overlap
-        # Area of bbox1 = 100 * 100 = 10000
-        # Area of bbox2 = 100 * 100 = 10000
-        # Intersection area = 50 * 50 = 2500
-        # Union area = 10000 + 10000 - 2500 = 17500
-        # IoU = 2500 / 17500 = 0.1429
-        bbox1 = (100, 100, 200, 200)
-        bbox2 = (150, 150, 250, 250)
-        iou = tracker._iou(bbox1, bbox2)
-        assert pytest.approx(iou, 0.01) == 0.1429
-    
-    @patch('core.tracking.Tracker._associate_detections_to_tracks')
-    def test_update_with_no_detections(self, mock_associate):
-        """Test update with no detections"""
-        # Configure mock
-        mock_associate.return_value = (np.empty((0, 2), dtype=int), [], [])
-        
-        # Create tracker
-        tracker = Tracker()
-        
-        # Update with no detections
-        tracks = tracker.update([])
-        
-        # Check results
-        assert tracks == []
-        assert tracker.frame_count == 1
-    
-    @patch('core.tracking.Tracker._associate_detections_to_tracks')
-    def test_update_with_new_detections(self, mock_associate):
-        """Test update with new detections"""
-        # Create tracker
-        tracker = Tracker()
-        
-        # Mock _associate_detections_to_tracks to return unmatched detections
-        mock_associate.return_value = (np.empty((0, 2), dtype=int), [0, 1], [])
-        
-        # Create detections
-        detections = [
-            {
-                'bbox': (100, 100, 200, 200),
-                'confidence': 0.9,
-                'class_id': 0,
-                'class_name': 'Танк'
-            },
-            {
-                'bbox': (300, 300, 400, 400),
-                'confidence': 0.8,
-                'class_id': 1,
-                'class_name': 'БТР/БМП'
-            }
-        ]
-        
-        # Initial update to create tracks
-        tracks = tracker.update(detections)
-        
-        # Should have two tracks but none confirmed yet (hits < min_hits)
-        assert len(tracker.tracks) == 2
-        assert len(tracks) == 0  # No confirmed tracks yet
-        
-        # Update multiple times to confirm tracks
-        # On each update, simulate hits on both tracks
-        for i in range(3):
-            # Make all tracks matched
-            mock_associate.return_value = (
-                np.array([[0, 0], [1, 1]]),  # matched
-                [],  # unmatched_dets
-                []   # unmatched_trks
-            )
-            
-            # For each track, set up its Kalman filter to be properly updated
-            for track in tracker.tracks:
-                track.kalman.update = MagicMock()
-                track.kalman.x = np.array([150, 150, 10000, 1.0, 0, 0, 0]).reshape((7, 1))
-            
-            # Update tracker
-            tracks = tracker.update(detections)
-        
-        # Now should have confirmed tracks
-        assert len(tracks) == 2
-        
-        # Check track properties
-        assert tracks[0]['id'] == 0
-        assert tracks[0]['class_name'] == 'Танк'
-        assert len(tracks[0]['trajectory']) > 0
-        
-        assert tracks[1]['id'] == 1
-        assert tracks[1]['class_name'] == 'БТР/БМП'
-        assert len(tracks[1]['trajectory']) > 0
-    
-    def test_track_removal_after_max_age(self):
-        """Test track removal after max_age is reached"""
-        # Create a tracker with max_age=2
-        tracker = Tracker(max_age=2, min_hits=1)
-        
-        # Create a track manually with time_since_update = 2 (at max_age)
-        mock_kalman = MagicMock()
-        mock_kalman.x = np.array([150, 150, 10000, 1.0, 0, 0, 0]).reshape((7, 1))
-        track = Track(
-            id=0,
-            kalman=mock_kalman,
-            class_name='Танк',
-            hits=1,
-            time_since_update=2  # This track has already reached max_age (2)
-        )
-        
-        # Add the track to the tracker
-        tracker.tracks = [track]
-        
-        # Verify we can see the track
-        assert len(tracker.tracks) == 1
-        
-        # Set up a stub _associate_detections_to_tracks that never matches anything
-        tracker._associate_detections_to_tracks = MagicMock(
-            return_value=(np.empty((0, 2), dtype=int), [], [0])
-        )
-        
-        # Run the update method with no detections
-        tracks = tracker.update([])
-        
-        # Since the track had time_since_update = 2 (at max_age) before the update,
-        # it should be removed after the update because time_since_update becomes 3 (> max_age)
-        assert len(tracker.tracks) == 0
-        assert tracks == [] 
+
+        tracker.update([_det(10, 10, 60, 60)])
+        assert tracker.active_tracks()[0]["id"] == 0
+
+    def test_shrinking_box_prediction_stays_finite(self):
+        """Regression test: shrinking tracks must not produce NaN bboxes when coasting."""
+        tracker = Tracker(max_age=15, min_hits=1, iou_threshold=0.1)
+        tracker.update([_det(100, 100, 300, 300)])
+        tracker.update([_det(180, 180, 220, 220)])
+        tracker.update([_det(190, 190, 210, 210)])
+        # Coast without detections so negative scale velocity is applied repeatedly
+        for _ in range(12):
+            tracks = tracker.update([])
+            assert all(float(t.kalman.x[2, 0]) > 0.0 for t in tracker.tracks)
+            for t in tracks:
+                assert all(math.isfinite(v) for v in t["bbox"])

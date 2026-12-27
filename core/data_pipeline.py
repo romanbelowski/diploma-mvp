@@ -5,9 +5,11 @@ Handles video source management and frame iteration.
 
 import cv2
 import numpy as np
-from pathlib import Path
+import logging
 from typing import Iterator, Optional, Union, Tuple, Any
 import os
+
+logger = logging.getLogger(__name__)
 
 class VideoSource:
     """Handles video source (camera or file) and frame iteration"""
@@ -54,7 +56,7 @@ class VideoSource:
             return True
             
         except Exception as e:
-            print(f"Error opening video source: {str(e)}")
+            logger.error("Error opening video source %s: %s", self.source, e)
             return False
             
     def close(self):

@@ -2,6 +2,7 @@ model:
   path: "models/my_model.pt"
   confidence_threshold: 0.25
   iou_threshold: 0.45
+  imgsz: 640
 
 tracking:
   max_age: 30

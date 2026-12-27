@@ -1,190 +1,111 @@
-"""
-Unit tests for the visualization module.
-"""
+"""Behavioral tests for the visualization module."""
 
-import pytest
 import numpy as np
-import cv2
 
 from core.visualization import Visualizer
-from tests.test_utils import create_test_image, create_mock_detection, create_mock_track
+from tests.test_utils import create_mock_detection, create_mock_track, create_test_image
+
 
 class TestVisualizer:
-    """Tests for the Visualizer class"""
-    
-    def test_init(self):
-        """Test initialization"""
-        visualizer = Visualizer()
-        
-        # Check default colors
-        assert "Танк" in visualizer.colors
-        assert "БТР/БМП" in visualizer.colors
-        assert "Авто" in visualizer.colors
-        assert "Людина" in visualizer.colors
-        
-        # Check default settings
-        assert visualizer.show_confidence == True
-        assert visualizer.show_trajectory == True
-        assert visualizer.trajectory_length > 0
-    
-    def test_set_class_colors(self):
-        """Test setting custom class colors"""
-        visualizer = Visualizer()
-        
-        # Set custom colors
-        custom_colors = {
-            "Танк": (255, 255, 0),      # Yellow
-            "БТР/БМП": (0, 255, 255),   # Cyan
-        }
-        visualizer.set_class_colors(custom_colors)
-        
-        # Check that colors were updated
-        assert visualizer.colors["Танк"] == (255, 255, 0)
-        assert visualizer.colors["БТР/БМП"] == (0, 255, 255)
-        
-        # Check that other colors are unchanged
-        assert visualizer.colors["Авто"] == (0, 255, 255)  # Original color
-        assert visualizer.colors["Людина"] == (0, 255, 0)  # Original color
-    
-    def test_draw_detections(self):
-        """Test drawing detections on frame"""
-        visualizer = Visualizer()
-        
-        # Create test image and detections
-        test_image = create_test_image()
+    def test_default_colors_use_english_model_classes(self):
+        vis = Visualizer()
+        for cls_name in ("car", "ifv", "person", "tank"):
+            assert cls_name in vis.colors
+        assert vis.show_confidence is True
+        assert vis.show_trajectory is True
+        assert vis.trajectory_length > 0
+
+    def test_set_class_colors_updates_only_specified_classes(self):
+        vis = Visualizer()
+        original_car = vis.colors["car"]
+        vis.set_class_colors({"tank": (10, 20, 30)})
+        assert vis.colors["tank"] == (10, 20, 30)
+        assert vis.colors["car"] == original_car
+
+    def test_draw_detections_uses_class_color_and_filters_classes(self):
+        vis = Visualizer()
         detections = [
-            {
-                'bbox': (100, 100, 200, 200),
-                'confidence': 0.9,
-                'class_id': 0,
-                'class_name': 'Танк'
-            },
-            {
-                'bbox': (300, 300, 400, 400),
-                'confidence': 0.8,
-                'class_id': 1,
-                'class_name': 'БТР/БМП'
-            }
+            {"bbox": (20, 40, 120, 140), "confidence": 0.9, "class_id": 3, "class_name": "tank"},
+            {"bbox": (300, 200, 400, 300), "confidence": 0.8, "class_id": 0, "class_name": "car"},
         ]
-        
-        # Draw detections
-        result = visualizer.draw_detections(test_image, detections)
-        
-        # Check that image was modified (no longer all zeros)
-        assert not np.all(result == 0)
-        
-        # Test with filtered classes
-        test_image = create_test_image()
-        result = visualizer.draw_detections(test_image, detections, enabled_classes=['Танк'])
-        
-        # Should still be modified
-        assert not np.all(result == 0)
-    
-    def test_draw_tracks(self):
-        """Test drawing tracks on frame"""
-        visualizer = Visualizer()
-        
-        # Create test image and tracks
-        test_image = create_test_image()
-        tracks = [
-            {
-                'id': 1,
-                'bbox': (100, 100, 200, 200),
-                'class_name': 'Танк',
-                'trajectory': [(150, 150), (151, 151), (152, 152)]
-            },
-            {
-                'id': 2,
-                'bbox': (300, 300, 400, 400),
-                'class_name': 'БТР/БМП',
-                'trajectory': [(350, 350), (351, 351), (352, 352)]
-            }
-        ]
-        
-        # Draw tracks
-        result = visualizer.draw_tracks(test_image, tracks)
-        
-        # Check that image was modified
-        assert not np.all(result == 0)
-        
-        # Test with filtered classes
-        test_image = create_test_image()
-        result = visualizer.draw_tracks(test_image, tracks, enabled_classes=['Танк'])
-        
-        # Should still be modified
-        assert not np.all(result == 0)
-    
-    def test_draw_stats(self):
-        """Test drawing statistics overlay"""
-        visualizer = Visualizer()
-        
-        # Create test image and stats
-        test_image = create_test_image()
-        stats = {
-            'Танк': 5,
-            'БТР/БМП': 3,
-            'Авто': 10,
-            'Людина': 2
+
+        all_drawn = vis.draw_detections(create_test_image(), detections)
+        # Border pixel of tank box has tank color; border pixel of car box has car color
+        assert tuple(int(c) for c in all_drawn[40, 20]) == vis.colors["tank"]
+        assert tuple(int(c) for c in all_drawn[200, 300]) == vis.colors["car"]
+
+        # Filtering to only "tank" must leave the "car" region untouched (all zeros)
+        filtered = vis.draw_detections(create_test_image(), detections, enabled_classes=["tank"])
+        assert tuple(int(c) for c in filtered[40, 20]) == vis.colors["tank"]
+        assert np.all(filtered[180:320, 280:420] == 0)
+
+    def test_show_confidence_changes_rendered_label(self):
+        vis = Visualizer()
+        det = create_mock_detection("tank")
+
+        vis.show_confidence = True
+        with_conf = vis.draw_detections(create_test_image(), [det])
+
+        vis.show_confidence = False
+        without_conf = vis.draw_detections(create_test_image(), [det])
+
+        assert not np.array_equal(with_conf, without_conf)
+        assert np.count_nonzero(with_conf) > np.count_nonzero(without_conf)
+
+    def test_draw_tracks_toggles_trajectory_and_filters_classes(self):
+        vis = Visualizer()
+        track_a = {
+            "id": 1,
+            "bbox": (100, 100, 200, 200),
+            "class_name": "tank",
+            "trajectory": [(50, 50), (80, 80), (150, 150)],
         }
-        
-        # Draw stats
-        result = visualizer.draw_stats(test_image, stats)
-        
-        # Check that image was modified
-        assert not np.all(result == 0)
-    
-    def test_draw_detections_with_confidence(self):
-        """Test drawing detections with and without confidence"""
-        visualizer = Visualizer()
-        
-        # Create test image and detection
-        test_image = create_test_image()
-        detection = create_mock_detection()
-        
-        # Test with confidence
-        visualizer.show_confidence = True
-        with_conf = visualizer.draw_detections(test_image.copy(), [detection])
-        
-        # Test without confidence
-        visualizer.show_confidence = False
-        without_conf = visualizer.draw_detections(test_image.copy(), [detection])
-        
-        # Both should be modified
-        assert not np.all(with_conf == 0)
-        assert not np.all(without_conf == 0)
-    
-    def test_draw_tracks_with_trajectory(self):
-        """Test drawing tracks with and without trajectory"""
-        visualizer = Visualizer()
-        
-        # Create test image and track
-        test_image = create_test_image()
-        track = create_mock_track()
-        
-        # Test with trajectory
-        visualizer.show_trajectory = True
-        with_traj = visualizer.draw_tracks(test_image.copy(), [track])
-        
-        # Test without trajectory
-        visualizer.show_trajectory = False
-        without_traj = visualizer.draw_tracks(test_image.copy(), [track])
-        
-        # Both should be modified
-        assert not np.all(with_traj == 0)
-        assert not np.all(without_traj == 0)
-    
-    def test_draw_tracks_empty_trajectory(self):
-        """Test drawing tracks with empty trajectory"""
-        visualizer = Visualizer()
-        
-        # Create test image and track with empty trajectory
-        test_image = create_test_image()
-        track = create_mock_track()
-        track['trajectory'] = []
-        
-        # Draw tracks with trajectory enabled
-        visualizer.show_trajectory = True
-        result = visualizer.draw_tracks(test_image, [track])
-        
-        # Should still draw the bounding box
-        assert not np.all(result == 0) 
+        track_b = {
+            "id": 2,
+            "bbox": (350, 250, 450, 350),
+            "class_name": "person",
+            "trajectory": [(300, 200), (400, 300)],
+        }
+
+        vis.show_trajectory = True
+        with_traj = vis.draw_tracks(create_test_image(), [track_a])
+
+        vis.show_trajectory = False
+        without_traj = vis.draw_tracks(create_test_image(), [track_a])
+
+        # Point (50, 50) is outside the box and on the trajectory line
+        assert tuple(int(c) for c in with_traj[50, 50]) == vis.colors["tank"]
+        assert tuple(int(c) for c in without_traj[50, 50]) == (0, 0, 0)
+        assert not np.array_equal(with_traj, without_traj)
+
+        # Class filter omits track_b completely
+        filtered = vis.draw_tracks(create_test_image(), [track_a, track_b], enabled_classes=["tank"])
+        assert np.all(filtered[230:370, 330:470] == 0)
+
+    def test_draw_tracks_respects_trajectory_length(self):
+        vis = Visualizer()
+        vis.show_trajectory = True
+        vis.trajectory_length = 2
+        track = {
+            "id": 7,
+            "bbox": (200, 200, 260, 260),
+            "class_name": "car",
+            "trajectory": [(20, 20), (100, 100), (220, 220), (230, 230)],
+        }
+        frame = vis.draw_tracks(create_test_image(), [track])
+        # Oldest point (20, 20) must be truncated away
+        assert tuple(int(c) for c in frame[20, 20]) == (0, 0, 0)
+
+    def test_draw_tracks_empty_trajectory_still_draws_box(self):
+        vis = Visualizer()
+        track = create_mock_track("person")
+        track["trajectory"] = []
+        result = vis.draw_tracks(create_test_image(), [track])
+        assert tuple(int(c) for c in result[100, 100]) == vis.colors["person"]
+
+    def test_draw_stats_renders_text_overlay(self):
+        vis = Visualizer()
+        frame = create_test_image()
+        result = vis.draw_stats(frame, {"car": 3, "person": 1})
+        # White text pixels must be drawn in the top-left overlay area
+        assert np.any(result[:120, :200] == 255)

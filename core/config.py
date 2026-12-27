@@ -33,7 +33,8 @@ class Config:
             'model': {
                 'path': 'models/my_model.pt',
                 'confidence_threshold': 0.25,
-                'iou_threshold': 0.45
+                'iou_threshold': 0.45,
+                'imgsz': 640
             },
             'tracking': {
                 'max_age': 30,
@@ -127,6 +128,10 @@ class Config:
     def get_iou_threshold(self) -> float:
         """Get IoU threshold"""
         return self.config['model']['iou_threshold']
+
+    def get_imgsz(self) -> int:
+        """Get inference image size"""
+        return int(self.config['model'].get('imgsz', 640))
         
     def get_tracking_config(self) -> Dict[str, Any]:
         """Get tracking configuration"""
@@ -151,6 +156,10 @@ class Config:
     def set_iou_threshold(self, threshold: float):
         """Set IoU threshold"""
         self.config['model']['iou_threshold'] = threshold
+
+    def set_imgsz(self, imgsz: int) -> None:
+        """Set inference image size"""
+        self.config['model']['imgsz'] = int(imgsz)
         
     def set_tracking_config(self, config: Dict[str, Any]):
         """Set tracking configuration"""

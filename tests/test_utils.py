@@ -1,44 +1,44 @@
-"""
-Test utilities and helper functions.
-"""
+"""Test utilities and helper functions."""
 
-import os
 import sys
-import numpy as np
 from pathlib import Path
 
-# Add parent directory to path so we can import modules
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-def create_test_image(width=640, height=480):
-    """Create a test image for detection tests"""
+
+def create_test_image(width: int = 640, height: int = 480) -> np.ndarray:
+    """Create a blank BGR test image."""
     return np.zeros((height, width, 3), dtype=np.uint8)
 
-def create_mock_detection():
-    """Create a mock detection for testing"""
+
+def create_mock_detection(class_name: str = "tank") -> dict:
+    """Create a sample detection dictionary."""
     return {
-        'bbox': (100, 100, 200, 200),
-        'confidence': 0.85,
-        'class_id': 0,
-        'class_name': 'Танк'
+        "bbox": (100, 100, 200, 200),
+        "confidence": 0.85,
+        "class_id": 3,
+        "class_name": class_name,
     }
 
-def create_mock_track():
-    """Create a mock track for testing"""
+
+def create_mock_track(class_name: str = "tank") -> dict:
+    """Create a sample track dictionary."""
     return {
-        'id': 1,
-        'bbox': (100, 100, 200, 200),
-        'class_name': 'Танк',
-        'trajectory': [(150, 150), (151, 151), (152, 152)]
+        "id": 1,
+        "bbox": (100, 100, 200, 200),
+        "class_name": class_name,
+        "confidence": 0.85,
+        "trajectory": [(150, 150), (160, 155), (175, 165)],
     }
 
-def get_test_resources_dir():
-    """Get the path to the test resources directory"""
-    return Path(__file__).parent / 'resources'
 
-def create_test_resources_dir():
-    """Create test resources directory if it doesn't exist"""
+def get_test_resources_dir() -> Path:
+    return Path(__file__).parent / "resources"
+
+
+def create_test_resources_dir() -> Path:
     resources_dir = get_test_resources_dir()
-    if not resources_dir.exists():
-        resources_dir.mkdir(parents=True)
-    return resources_dir 
+    resources_dir.mkdir(parents=True, exist_ok=True)
+    return resources_dir
