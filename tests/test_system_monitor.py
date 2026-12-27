@@ -8,6 +8,7 @@ from unittest.mock import patch, MagicMock
 from core.system_monitor import SystemMonitor
 
 class TestSystemMonitor:
+    """Tests for the SystemMonitor class."""
 
     def test_missing_optional_dependency(self):
         with patch("core.system_monitor.GPUtil", None):
@@ -20,7 +21,6 @@ class TestSystemMonitor:
         with patch("core.system_monitor.GPUtil") as gpu:
             gpu.getGPUs.return_value = []
             assert not SystemMonitor().gpu_available
-    """Tests for the SystemMonitor class"""
     
     def test_init(self):
         """Test initialization"""

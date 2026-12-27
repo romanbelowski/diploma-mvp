@@ -192,3 +192,15 @@ def test_local_model_directory_is_preserved_when_switching(tmp_path, monkeypatch
         assert detector.switch_model("second")
         model.assert_called_with(str(folder / "second.pt"))
         assert model.call_count == 2
+
+
+def test_failed_switch_preserves_loaded_model(tmp_path):
+    previous_path = tmp_path / "previous.pt"
+    (tmp_path / "broken.pt").touch()
+    with patch("core.detection.YOLO") as model:
+        detector = YOLOv8Detector(str(previous_path))
+        previous_model = detector.model
+        model.side_effect = ValueError("Invalid checkpoint")
+        assert not detector.switch_model("broken")
+        assert detector.model_path == str(previous_path)
+        assert detector.model is previous_model

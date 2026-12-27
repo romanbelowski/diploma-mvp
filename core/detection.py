@@ -92,8 +92,12 @@ class YOLOv8Detector:
                 model = YOLO(model_name)
                 model.save(model_path)
                 
+            previous = self.model_path, self.model, self.classes
             self.model_path = str(model_path)
-            return self.load_model()
+            if self.load_model():
+                return True
+            self.model_path, self.model, self.classes = previous
+            return False
             
         except Exception as e:
             print(f"Error switching model: {str(e)}")

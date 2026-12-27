@@ -11,7 +11,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
+from PyQt6.QtCore import QSignalBlocker, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QIcon, QImage, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDockWidget, QFileDialog, QGridLayout,
@@ -194,11 +194,12 @@ class VideoThread(QThread):
             # Small delay to reduce CPU load
             self.msleep(15)
 
-    def switch_model(self, model_name: str):
-        """Switch the detector's model"""
-        if self.detector is not None:
-            if not self.detector.switch_model(model_name):
-                self.error_occurred.emit(f"Failed to switch to model: {model_name}")
+    def switch_model(self, model_name: str) -> bool:
+        """Keep the current selection on a failed load."""
+        if self.detector is None or not self.detector.switch_model(model_name):
+            self.error_occurred.emit(f"Failed to switch to model: {model_name}")
+            return False
+        return True
 
 
 class MainWindow(QMainWindow):
@@ -211,6 +212,9 @@ class MainWindow(QMainWindow):
         self.config = config if config is not None else load_gui_config()
         self.system_monitor = SystemMonitor()
         self.video_thread = VideoThread(model_path=self.config.get_model_path(), parent=self)
+        detector = self.video_thread.detector
+        if detector is None or detector.model is None:
+            raise RuntimeError(f"Could not load model: {self.config.get_model_path()}")
         self._closing = False
         self.video_thread.finished.connect(self.on_thread_finished)
         self.video_thread.video_ended.connect(self.on_video_ended)
@@ -418,19 +422,8 @@ class MainWindow(QMainWindow):
         self.display_group = QGroupBox("Display")
         self.display_layout = QVBoxLayout()
 
-        # Checkboxes for object classes - use raw class names from model
         self.class_checkboxes = {}
-        try:
-            # Use the detector from the video thread to get class names
-            classes = list(self.video_thread.detector.classes.values())
-        except Exception:
-            classes = ["tank", "ifv", "car", "person"]  # fallback
-
-        for cls in classes:
-            checkbox = QCheckBox(cls)
-            checkbox.setChecked(True)
-            self.display_layout.addWidget(checkbox)
-            self.class_checkboxes[cls] = checkbox
+        self.update_class_checkboxes()
 
         # Display options
         self.show_confidence = QCheckBox("Show confidence")
@@ -462,32 +455,28 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.settings_dock)
 
     def on_model_changed(self, model_name: str):
-        """Handle model selection change"""
-        if self.video_thread is not None:
-            self.video_thread.switch_model(model_name)
-            # Update class checkboxes based on new model
-            self.update_class_checkboxes()
-            self.statusBar().showMessage(f"Switched to model: {model_name}")
+        """Show the active model even if loading the new selection failed."""
+        previous = Path(self.config.get_model_path())
+        if not self.video_thread.switch_model(model_name):
+            with QSignalBlocker(self.model_combo):
+                self.model_combo.setCurrentText(previous.stem)
+            return
+        self.config.set_model_path(self.video_thread.detector.model_path)
+        self.update_class_checkboxes()
+        self.statusBar().showMessage(f"Switched to model: {model_name}")
 
     def update_class_checkboxes(self):
-        """Update class checkboxes based on current model"""
-        # Clear existing checkboxes
+        """Keep the class list above the other display options."""
         for checkbox in self.class_checkboxes.values():
+            self.display_layout.removeWidget(checkbox)
             checkbox.deleteLater()
         self.class_checkboxes.clear()
 
-        # Get new class names
-        try:
-            classes = list(self.video_thread.detector.classes.values())
-        except Exception:
-            classes = ["tank", "ifv", "car", "person"]  # fallback
-
-        # Create new checkboxes
-        for cls in classes:
-            checkbox = QCheckBox(cls)
+        for index, name in enumerate(self.video_thread.detector.classes.values()):
+            checkbox = QCheckBox(name)
             checkbox.setChecked(True)
-            self.display_layout.addWidget(checkbox)
-            self.class_checkboxes[cls] = checkbox
+            self.display_layout.insertWidget(index, checkbox)
+            self.class_checkboxes[name] = checkbox
 
     def create_stats_panel(self):
         """Create statistics panel"""

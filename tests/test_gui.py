@@ -30,9 +30,9 @@ def window_factory(qt):
         patch.object(app, "YOLOv8Detector") as detector,
         patch.object(app.VideoThread, "start", autospec=True),
     ):
-        detector.return_value.model_path = "sample.pt"
+        detector.return_value.model_path = str(app.PROJECT_ROOT / "models" / "my_model.pt")
         detector.return_value.classes = {0: "sample"}
-        detector.get_available_models.return_value = ["sample"]
+        detector.get_available_models.return_value = ["my_model", "broken"]
         yield create
         for window in windows:
             window.close()
@@ -193,3 +193,24 @@ def test_display_uses_configured_class_names_and_colors(window_factory):
     colors = window.config.get_visualization_config()["colors"]
     assert set(colors) == {"car", "ifv", "person", "tank"}
     assert window.class_colors == {name: tuple(value) for name, value in colors.items()}
+
+
+def test_failed_model_selection_restores_previous_choice(window_factory):
+    window = window_factory()
+    detector = window.video_thread.detector
+    detector.switch_model.return_value = False
+    with patch.object(app.QMessageBox, "critical") as dialog:
+        window.model_combo.setCurrentText("broken")
+
+    dialog.assert_called_once()
+    detector.switch_model.assert_called_once_with("broken")
+    assert window.model_combo.currentText() == "my_model"
+    assert window.config.get_model_path() == detector.model_path
+    assert "Switched" not in window.statusBar().currentMessage()
+
+
+def test_unreadable_checkpoint_fails_before_playback(qt):
+    with patch.object(app, "YOLOv8Detector") as detector, patch.object(app, "SystemMonitor"):
+        detector.return_value.model = None
+        with pytest.raises(RuntimeError, match="Could not load model"):
+            app.MainWindow()
