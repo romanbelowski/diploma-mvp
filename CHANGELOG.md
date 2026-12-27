@@ -10,6 +10,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Dataset template `data.yaml` and training/evaluation wrappers `scripts/train.py` and `scripts/evaluate.py` with the Kaggle v2 defaults.
 - ONNX export script `scripts/export_onnx.py`, optional `export` dependencies (`requirements-export.txt` and `pyproject.toml`), and PyTorch vs ONNX Runtime CPU latency and parity benchmarking in `scripts/benchmark.py`.
+- Multi-backend tracking in `core/tracking.py` supporting `sort` (default), `bytetrack` and `botsort` (Ultralytics `BYTETracker` and `BOTSORT` with `sparseOptFlow` GMC driven from the same detector outputs).
+- CLI `--tracker {sort,bytetrack,botsort}` option, `tracking.tracker` key in `config.yaml`, tracker metadata in JSON output, and GUI tracker selector with status-bar indicator (`TRACK: SORT` / `BYTE` / `BOTSORT`).
+- VisDrone2019-MOT evaluation script `scripts/eval_mot.py` and optional `eval` dependencies (`requirements-eval.txt` and `pyproject.toml`).
 
 ### Changed
 

@@ -32,6 +32,10 @@ export = [
     "onnx>=1.16,<2",
     "onnxruntime>=1.19,<2",
 ]
+eval = [
+    "motmetrics>=1.4,<2",
+    "pandas>=2.0,<3",
+]
 dev = [
     "PyQt6>=6.4,<7",
     "psutil>=7.0,<8",

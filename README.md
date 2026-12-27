@@ -27,7 +27,7 @@ This README uses the principles of ASD-STE100 Simplified Technical English (STE)
 
 ## Overview
 
-The software loads a trained YOLOv8 model and finds objects in each frame. It can also track the detected objects from frame to frame with a SORT tracker. The tracker uses a Kalman filter and gives each object a track ID.
+The software loads a trained YOLOv8 model and finds objects in each frame. It can also track the detected objects from frame to frame with three backends: `sort` (default), `bytetrack` and `botsort`. Each tracker gives every tracked object a persistent track ID and trajectory.
 
 You can operate the software in three ways:
 
@@ -134,6 +134,44 @@ The table shows CPU inference latency that I measured on my test machine (Intel(
 
 On the example tank image (`docs/images/example_tank_aerorozvidka.jpg`, `rect=False`), PyTorch and ONNX Runtime return the same class (`tank`) with box IoU 1.0000 and confidence difference at most 0.000001 at both 640 px and 1024 px.
 
+### Tracking evaluation
+
+I evaluated the three tracker backends on four sequences from the official VisDrone2019-MOT validation set (`uav0000137_00458_v`, `uav0000182_00000_v`, `uav0000305_00000_v` and `uav0000339_00001_v`, 1,055 frames in total).
+
+To make the comparison fair, I ran `models/my_model.pt` once per frame on CPU (Intel(R) Xeon(R) Processor, 8 logical cores, `imgsz=640`, `conf=0.25`, `iou=0.45`) and cached the detections. Each tracker ran on the same cached detections. BoT-SORT also received each frame for `sparseOptFlow` global motion compensation, with ReID disabled.
+
+VisDrone categories `car` and `van` map to `car` (22,860 ground-truth boxes). Categories `pedestrian` and `people` map to `person` (16,560 ground-truth boxes). Predictions inside VisDrone ignored regions (IoA >= 0.5) are excluded. Matching uses IoU >= 0.5 with `motmetrics`.
+
+Overall results across the four sequences (`car` and `person` combined):
+
+| Tracker | MOTA (%) | IDF1 (%) | IDSW | Precision (%) | Recall (%) | Unique IDs | Avg track len | Tracker FPS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `sort` | 29.20 | 49.33 | 2075 | 67.33 | 66.96 | 3095 | 13.0 | 504.6 |
+| `bytetrack` | 36.64 | 52.62 | 595 | 73.93 | 58.92 | 916 | 34.9 | 391.9 |
+| `botsort` | 39.89 | 62.36 | 252 | 73.00 | 64.32 | 665 | 53.3 | 63.7 |
+
+Per-class MOTA / IDF1 / IDSW:
+
+| Class | `sort` | `bytetrack` | `botsort` |
+| --- | --- | --- | --- |
+| `car` | 41.15% / 58.81% / 1160 | 47.06% / 61.27% / 335 | 51.13% / 70.41% / 131 |
+| `person` | 12.72% / 34.53% / 915 | 22.25% / 38.08% / 260 | 24.38% / 49.08% / 121 |
+
+BoT-SORT reduces ID switches by 88% relative to SORT on this moving-camera drone footage because global motion compensation aligns tracks across camera motion.
+
+To repeat this evaluation, download `VisDrone2019-MOT-val.zip` from the VisDrone dataset repository, install the optional evaluation dependencies, and run `scripts/eval_mot.py`:
+
+```bash
+python -m pip install -r requirements-eval.txt
+# or: python -m pip install -e ".[eval]"
+
+python scripts/eval_mot.py \
+  --data-root /path/to/VisDrone2019-MOT-val \
+  --sequences uav0000137_00458_v uav0000182_00000_v uav0000305_00000_v uav0000339_00001_v \
+  --conf 0.25 --imgsz 640 --device cpu \
+  --cache /tmp/visdrone_mot_dets.json
+```
+
 ## Examples
 
 The images show detections of `models/my_model.pt` on drone footage from combat conditions. The images are in the `docs/images` directory.
@@ -222,7 +260,7 @@ The default inference device is the CPU. A GPU is optional.
 
 `core/cli.py` runs detection and tracking without the desktop window or a display. The source can be an image, a folder of images, a video file or a camera index.
 
-`config.yaml` gives the default values for the model, confidence, IoU and image size. Command-line options override these values.
+`config.yaml` gives the default values for the model, confidence, IoU, image size and tracker (`tracking.tracker`). Command-line options override these values.
 
 ```bash
 # Image, folder or video. Annotated results go to runs/cli
@@ -230,8 +268,10 @@ python -m core.cli path/to/frame.jpg
 python -m core.cli path/to/frames/
 python -m core.cli path/to/clip.mp4 --output runs/cli --save-json
 
-# Tracking with the SORT tracker
+# Tracking with the default tracker (SORT) or ByteTrack / BoT-SORT
 python -m core.cli path/to/clip.mp4 --track --save-json runs/cli/tracked.json
+python -m core.cli path/to/clip.mp4 --tracker bytetrack --save-json runs/cli/byte.json
+python -m core.cli path/to/clip.mp4 --tracker botsort --save-json runs/cli/botsort.json
 
 # Camera index, stop after 300 frames, no annotated output
 python -m core.cli 0 --max-frames 300 --no-save
@@ -248,7 +288,8 @@ Options:
 | `--iou` | IoU threshold for non-maximum suppression. Default: from `config.yaml`. |
 | `--imgsz` | Inference image size. Default: 640. |
 | `--device` | Inference device, for example `cpu` or `cuda`. Default: `cpu`. |
-| `--track` | Track objects across frames with the SORT tracker. |
+| `--track` | Track objects across frames using `tracking.tracker` from `config.yaml` (default: `sort`). |
+| `--tracker NAME` | Select tracking backend: `sort`, `bytetrack` or `botsort` (implies `--track`). |
 | `--output DIR`, `-o DIR` | Directory for the annotated output. Default: `runs/cli`. |
 | `--save-json [PATH]` | Write the detections and a summary to a JSON file. |
 | `--no-save` | Do not write annotated images or video. |
@@ -320,7 +361,7 @@ python main.py
 python -m ui.app --config config.yaml --model models/my_model.pt
 ```
 
-The application has a dark layout with a large video area. Each class has a colour that is safe for colour-blind users. A legend shows the count for each class and the number of unique tracks. An event log shows each track when it first occurs. The status bar shows the state, the model and device, the frame and time, the latency and the FPS. It also shows the CPU, RAM and GPU load. The load values change colour at the ISA-101 thresholds. The [Examples](#examples) section shows the desktop GUI.
+The application has a dark layout with a large video area. Each class has a colour that is safe for colour-blind users. A legend shows the count for each class and the number of unique tracks. An event log shows each track when it first occurs. A tracker selector next to the `Tracking (T)` toggle switches between `SORT`, `ByteTrack` and `BoT-SORT`, resets active tracks and updates the status bar (`TRACK: SORT`, `TRACK: BYTE`, `TRACK: BOTSORT`). The status bar also shows the state, the model and device, the frame and time, the latency and the FPS. It also shows the CPU, RAM and GPU load. The load values change colour at the ISA-101 thresholds. The [Examples](#examples) section shows the desktop GUI.
 
 Keyboard shortcuts:
 
@@ -331,7 +372,7 @@ Keyboard shortcuts:
 | `Space` | Play or pause |
 | `Left` / `Right` | Go to the previous or next frame (when paused) |
 | `D` | Switch detection on or off |
-| `T` | Switch SORT tracking on or off |
+| `T` | Switch multi-object tracking on or off |
 | `L` | Switch the label chips on or off |
 | `S` | Save an annotated snapshot to `~/Pictures/diploma-mvp/` |
 | `F` | Switch fullscreen on or off |
@@ -350,6 +391,7 @@ Keyboard shortcuts:
 ├── data.yaml              YOLO dataset template and class order
 ├── scripts/
 │   ├── benchmark.py       Throughput benchmark
+│   ├── eval_mot.py        VisDrone2019-MOT tracker evaluation
 │   ├── evaluate.py        Validation wrapper
 │   ├── export_onnx.py     ONNX export wrapper
 │   └── train.py           Training wrapper with Kaggle v2 defaults
@@ -357,6 +399,7 @@ Keyboard shortcuts:
 ├── Dockerfile             CPU image for the CLI
 ├── compose.yaml           Docker Compose service for the CLI
 ├── Makefile               Development commands
+├── requirements-eval.txt  Optional MOT evaluation dependencies
 ├── requirements-export.txt Optional ONNX export and benchmark dependencies
 ├── pyproject.toml         Package metadata, dependencies and tool settings
 ├── .github/workflows/     CI and release workflows
