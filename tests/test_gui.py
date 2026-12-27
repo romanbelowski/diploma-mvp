@@ -53,3 +53,12 @@ def test_window_lifecycle(window_factory):
     assert not window.stats_timer.isActive()
     assert not window.resource_timer.isActive()
     assert not window.isVisible()
+
+
+def test_window_without_gpu_monitoring(window_factory):
+    window = window_factory(gpu_available=False)
+    window.system_monitor.get_all_metrics.return_value = {"cpu": 4.0, "ram": 20.0}
+    window.update_resources()
+    assert window.gpu_label.isVisible()
+    assert window.cpu_bar.value() == 4
+    assert window.ram_bar.value() == 20

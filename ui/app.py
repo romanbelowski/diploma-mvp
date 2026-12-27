@@ -646,8 +646,8 @@ class MainWindow(QMainWindow):
             resource_layout.addLayout(gpu_mem_layout)
         else:
             # If GPU is not available, display a message
-            self.gpu_label = QLabel("GPU моніторинг недоступний")
-            resource_layout.addLayout(QLayout())
+            self.gpu_label = QLabel("GPU monitoring unavailable")
+            resource_layout.addWidget(self.gpu_label)
 
         monitor_layout.addLayout(resource_layout)
 
