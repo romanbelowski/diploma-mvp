@@ -4,6 +4,7 @@ Main application module that integrates all components.
 
 import argparse
 import logging
+import threading
 import os
 import sys
 import time
@@ -26,6 +27,7 @@ if __name__ == "__main__" and not __package__:
 from core.config import Config
 from core.detection import YOLOv8Detector
 from core.system_monitor import SystemMonitor
+from core.tracking import Tracker
 
 logger = logging.getLogger(__name__)
 
@@ -73,12 +75,20 @@ class VideoThread(QThread):
                 logger.info("Loaded model from %s", self.model_path)
         self.fps = 0
         self.process_enabled = True
+        # Settings written by the GUI thread and read by the worker thread.
+        self._settings_lock = threading.Lock()
+        self.confidence = 0.25
+        self.iou = 0.45
+        self.tracking_enabled = True
+        self.trajectory_length = 30
+        self.tracker = Tracker()
         self.total_frames = 0
         self.current_frame = 0
 
     def set_source(self, source):
         """Set video source"""
         self.source = source
+        self.reset_tracker()
         # Reset video state
         self.paused = False
         self.current_frame = 0
@@ -115,6 +125,53 @@ class VideoThread(QThread):
             if ret:
                 self.process_frame(frame)
 
+    def configure_tracking(self, tracking_config, trajectory_length=30):
+        """Build the tracker from the tracking section of the configuration."""
+        with self._settings_lock:
+            self.tracker = Tracker(
+                max_age=int(tracking_config.get("max_age", 30)),
+                min_hits=int(tracking_config.get("min_hits", 3)),
+                iou_threshold=float(tracking_config.get("iou_threshold", 0.3)),
+            )
+            self.trajectory_length = max(1, int(trajectory_length))
+
+    def set_thresholds(self, confidence=None, iou=None):
+        """Store thresholds for the next detector call."""
+        with self._settings_lock:
+            if confidence is not None:
+                self.confidence = float(confidence)
+            if iou is not None:
+                self.iou = float(iou)
+
+    def get_thresholds(self):
+        with self._settings_lock:
+            return self.confidence, self.iou
+
+    def set_tracking_enabled(self, enabled):
+        """Turn tracking on or off and drop tracks from the previous mode."""
+        with self._settings_lock:
+            self.tracking_enabled = bool(enabled)
+            self.tracker.reset()
+
+    def reset_tracker(self):
+        with self._settings_lock:
+            self.tracker.reset()
+
+    def _track(self, detections):
+        """Update the tracker and return tracks matched in this frame."""
+        with self._settings_lock:
+            if not self.tracking_enabled:
+                return detections
+            self.tracker.update(detections)
+            tracks = self.tracker.active_tracks()
+            limit = self.trajectory_length
+            for track in self.tracker.tracks:
+                if len(track.trajectory) > limit:
+                    del track.trajectory[:-limit]
+            for track in tracks:
+                track["trajectory"] = track["trajectory"][-limit:]
+            return tracks
+
     def process_frame(self, frame):
         """Process a single frame"""
         if frame is None:
@@ -123,10 +180,17 @@ class VideoThread(QThread):
         # Object detection (if enabled)
         detections = []
         if self.process_enabled:
+            confidence, iou = self.get_thresholds()
             try:
-                detections = self.detector.detect(frame)
+                detections = self.detector.detect(frame, conf=confidence, iou=iou)
             except Exception as e:
                 self.error_occurred.emit(f"Detection error: {str(e)}")
+                return
+            try:
+                detections = self._track(detections)
+            except Exception as e:
+                logger.exception("Tracking failed")
+                self.error_occurred.emit(f"Tracking error: {str(e)}")
                 return
 
         # Update UI
@@ -175,6 +239,7 @@ class VideoThread(QThread):
                     if isinstance(self.source, str) and os.path.isfile(self.source):
                         self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                         self.current_frame = 0
+                        self.reset_tracker()
                         continue
                     break
 
@@ -199,6 +264,7 @@ class VideoThread(QThread):
         if self.detector is None or not self.detector.switch_model(model_name):
             self.error_occurred.emit(f"Failed to switch to model: {model_name}")
             return False
+        self.reset_tracker()
         return True
 
 
@@ -212,6 +278,13 @@ class MainWindow(QMainWindow):
         self.config = config if config is not None else load_gui_config()
         self.system_monitor = SystemMonitor()
         self.video_thread = VideoThread(model_path=self.config.get_model_path(), parent=self)
+        self.video_thread.set_thresholds(
+            self.config.get_confidence_threshold(), self.config.get_iou_threshold()
+        )
+        self.video_thread.configure_tracking(
+            self.config.get_tracking_config(),
+            self.config.get_visualization_config().get("trajectory_length", 30),
+        )
         detector = self.video_thread.detector
         if detector is None or detector.model is None:
             raise RuntimeError(f"Could not load model: {self.config.get_model_path()}")
@@ -308,9 +381,15 @@ class MainWindow(QMainWindow):
                     logger.warning("Expected a four-value bounding box, got %s", type(bbox).__name__)
                     continue
                     
-                confidence = det['confidence']
+                confidence = det.get('confidence')
 
                 color = self.class_colors.get(cls_name, (255, 255, 255))
+
+                trajectory = det.get('trajectory') or []
+                if self.show_trajectory.isChecked() and len(trajectory) > 1:
+                    points = [(int(px), int(py)) for px, py in trajectory]
+                    for start, end in zip(points, points[1:]):
+                        cv2.line(frame, start, end, color, 2)
 
                 # Convert coordinates to integers
                 x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
@@ -318,7 +397,9 @@ class MainWindow(QMainWindow):
 
                 # Add label with class name and confidence
                 label = cls_name
-                if self.show_confidence.isChecked():
+                if 'id' in det:
+                    label += f" #{det['id']}"
+                if self.show_confidence.isChecked() and confidence is not None:
                     label += f": {confidence:.2f}"
 
                 cv2.putText(frame, label, (x1, y1 - 10),
@@ -381,9 +462,7 @@ class MainWindow(QMainWindow):
         detection_layout.addWidget(self.confidence_slider, 0, 1)
         self.confidence_value = QLabel(f"{self.confidence_slider.value() / 100:.2f}")
         detection_layout.addWidget(self.confidence_value, 0, 2)
-        self.confidence_slider.valueChanged.connect(
-            lambda v: self.confidence_value.setText(f"{v / 100:.2f}")
-        )
+        self.confidence_slider.valueChanged.connect(self.on_confidence_changed)
 
         # IoU threshold
         detection_layout.addWidget(QLabel("IoU"), 1, 0)
@@ -393,9 +472,7 @@ class MainWindow(QMainWindow):
         detection_layout.addWidget(self.iou_slider, 1, 1)
         self.iou_value = QLabel(f"{self.iou_slider.value() / 100:.2f}")
         detection_layout.addWidget(self.iou_value, 1, 2)
-        self.iou_slider.valueChanged.connect(
-            lambda v: self.iou_value.setText(f"{v / 100:.2f}")
-        )
+        self.iou_slider.valueChanged.connect(self.on_iou_changed)
 
         # Model selection
         detection_layout.addWidget(QLabel("Model"), 2, 0)
@@ -432,14 +509,14 @@ class MainWindow(QMainWindow):
         self.show_confidence.setChecked(display["show_confidence"])
         self.display_layout.addWidget(self.show_confidence)
 
+        self.enable_tracking = QCheckBox("Enable tracking")
+        self.enable_tracking.setChecked(True)
+        self.display_layout.addWidget(self.enable_tracking)
+        self.enable_tracking.toggled.connect(self.on_tracking_toggled)
+
         self.show_trajectory = QCheckBox("Show trajectories")
         self.show_trajectory.setChecked(display["show_trajectory"])
         self.display_layout.addWidget(self.show_trajectory)
-
-        # These settings are shown for reference until the video pipeline supports them.
-        for control in (self.confidence_slider, self.iou_slider, self.show_trajectory):
-            control.setEnabled(False)
-            control.setToolTip("Configuration preview only. Not applied to playback.")
 
         # Set layout for display settings group
         self.display_group.setLayout(self.display_layout)
@@ -453,6 +530,23 @@ class MainWindow(QMainWindow):
 
         # Add dock to main window
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.settings_dock)
+
+    def on_confidence_changed(self, value: int):
+        """Apply the confidence slider to the detector."""
+        threshold = value / 100
+        self.confidence_value.setText(f"{threshold:.2f}")
+        self.video_thread.set_thresholds(confidence=threshold)
+
+    def on_iou_changed(self, value: int):
+        """Apply the IoU slider to non-maximum suppression."""
+        threshold = value / 100
+        self.iou_value.setText(f"{threshold:.2f}")
+        self.video_thread.set_thresholds(iou=threshold)
+
+    def on_tracking_toggled(self, enabled: bool):
+        """Switch persistent track IDs on or off."""
+        self.video_thread.set_tracking_enabled(enabled)
+        self.show_trajectory.setEnabled(enabled)
 
     def on_model_changed(self, model_name: str):
         """Show the active model even if loading the new selection failed."""

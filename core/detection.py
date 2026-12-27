@@ -40,12 +40,15 @@ class YOLOv8Detector:
             print(f"Error loading model: {str(e)}")
             return False
             
-    def detect(self, frame: np.ndarray) -> List[Dict[str, Any]]:
+    def detect(self, frame: np.ndarray, conf: Optional[float] = None,
+               iou: Optional[float] = None) -> List[Dict[str, Any]]:
         """
         Perform object detection on frame
         
         Args:
             frame: Input frame
+            conf: Confidence threshold; the model default is used when omitted
+            iou: NMS IoU threshold; the model default is used when omitted
             
         Returns:
             List of detections with bounding boxes and class information
@@ -55,7 +58,12 @@ class YOLOv8Detector:
             
         try:
             # Run inference
-            results = self.model(frame, verbose=False)[0]
+            options = {'verbose': False}
+            if conf is not None:
+                options['conf'] = float(conf)
+            if iou is not None:
+                options['iou'] = float(iou)
+            results = self.model(frame, **options)[0]
             
             # Process results
             detections = []

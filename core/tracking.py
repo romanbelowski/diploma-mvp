@@ -19,6 +19,7 @@ class Track:
     hits: int = 0
     time_since_update: int = 0
     trajectory: List[Tuple[float, float]] = None
+    confidence: Optional[float] = None
 
     def __post_init__(self):
         if self.trajectory is None:
@@ -91,9 +92,35 @@ class Tracker:
 
     def _convert_x_to_bbox(self, x: np.ndarray) -> Tuple[float, float, float, float]:
         """Convert state vector to bounding box"""
+        x = np.asarray(x, dtype=float).reshape(-1)
         w = np.sqrt(x[2] * x[3])
         h = x[2] / w
-        return (x[0] - w/2., x[1] - h/2., x[0] + w/2., x[1] + h/2.)
+        return (float(x[0] - w/2.), float(x[1] - h/2.), float(x[0] + w/2.), float(x[1] + h/2.))
+
+    @staticmethod
+    def _center(state: np.ndarray) -> Tuple[float, float]:
+        """Return the box centre stored in a Kalman state as plain floats."""
+        state = np.asarray(state, dtype=float).reshape(-1)
+        return (float(state[0]), float(state[1]))
+
+    def reset(self):
+        """Forget all tracks and start numbering again."""
+        self.tracks = []
+        self.frame_count = 0
+        self.next_id = 0
+
+    def active_tracks(self) -> List[Dict[str, Any]]:
+        """Return every track matched in the latest update, including unconfirmed ones."""
+        return [self._as_dict(t) for t in self.tracks if t.time_since_update == 0]
+
+    def _as_dict(self, track: Track) -> Dict[str, Any]:
+        return {
+            'id': track.id,
+            'bbox': self._convert_x_to_bbox(track.kalman.x),
+            'class_name': track.class_name,
+            'confidence': track.confidence,
+            'trajectory': list(track.trajectory),
+        }
 
     def _iou(self, bbox1: Tuple[float, float, float, float], 
              bbox2: Tuple[float, float, float, float]) -> float:
@@ -139,7 +166,8 @@ class Tracker:
                 trk.kalman.update(self._convert_bbox_to_z(detections[d[0]]['bbox']))
                 trk.hits += 1
                 trk.time_since_update = 0
-                trk.trajectory.append((trk.kalman.x[0], trk.kalman.x[1]))
+                trk.confidence = detections[d[0]].get('confidence', trk.confidence)
+                trk.trajectory.append(self._center(trk.kalman.x))
             else:
                 trk.time_since_update += 1
         
@@ -149,8 +177,9 @@ class Tracker:
                 id=self.next_id,
                 kalman=self._create_kalman_filter(detections[i]['bbox']),
                 class_name=detections[i]['class_name'],
-                trajectory=[(detections[i]['bbox'][0] + detections[i]['bbox'][2])/2,
-                          (detections[i]['bbox'][1] + detections[i]['bbox'][3])/2]
+                trajectory=[(float(detections[i]['bbox'][0] + detections[i]['bbox'][2])/2,
+                             float(detections[i]['bbox'][1] + detections[i]['bbox'][3])/2)],
+                confidence=detections[i].get('confidence'),
             )
             self.tracks.append(trk)
             self.next_id += 1
@@ -159,12 +188,7 @@ class Tracker:
         self.tracks = [t for t in self.tracks if t.time_since_update < self.max_age]
         
         # Return confirmed tracks
-        return [{
-            'id': t.id,
-            'bbox': self._convert_x_to_bbox(t.kalman.x),
-            'class_name': t.class_name,
-            'trajectory': t.trajectory
-        } for t in self.tracks if t.hits >= self.min_hits]
+        return [self._as_dict(t) for t in self.tracks if t.hits >= self.min_hits]
 
     def _associate_detections_to_tracks(self, detections: List[Dict[str, Any]], 
                                       trks: List[Tuple[float, float, float, float]], 
