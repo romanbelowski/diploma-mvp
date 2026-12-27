@@ -81,13 +81,17 @@ def detect_source_type(source: str) -> Source:
 
 def list_images(folder: Path) -> list[Path]:
     """Return image files directly inside ``folder``, sorted by name."""
-    return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS)
+    return sorted(
+        p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m core.cli",
-        description="Run YOLOv8 detection (optionally with tracking) on images, videos or a camera.",
+        description=(
+            "Run YOLOv8 detection (optionally with tracking) on images, videos or a camera."
+        ),
         epilog=(
             "Examples:\n"
             "  python -m core.cli frame.jpg --save-json\n"
@@ -96,27 +100,57 @@ def build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("source", nargs="?", help="Image, folder of images, video file or camera index")
-    parser.add_argument("--source", dest="source_opt", help="Same as the positional source argument")
-    parser.add_argument("--config", default=None, help="YAML config (default: config.yaml in the project root)")
-    parser.add_argument("--model", default=None, help="Model weights (default: model.path from config)")
-    parser.add_argument("--conf", type=float, default=None, help="Confidence threshold (default: from config)")
-    parser.add_argument("--iou", type=float, default=None, help="NMS IoU threshold (default: from config)")
-    parser.add_argument("--imgsz", type=int, default=None, help="Inference image size (default: from config, 640)")
-    parser.add_argument("--device", default="cpu", help="Inference device: cpu, cuda, 0, ... (default: cpu)")
-    parser.add_argument("--track", action="store_true", help="Track objects across frames with the SORT tracker")
-    parser.add_argument("--output", "-o", default="runs/cli", help="Directory for annotated output (default: runs/cli)")
+    parser.add_argument(
+        "source", nargs="?", help="Image, folder of images, video file or camera index"
+    )
+    parser.add_argument(
+        "--source", dest="source_opt", help="Same as the positional source argument"
+    )
+    parser.add_argument(
+        "--config", default=None, help="YAML config (default: config.yaml in the project root)"
+    )
+    parser.add_argument(
+        "--model", default=None, help="Model weights (default: model.path from config)"
+    )
+    parser.add_argument(
+        "--conf", type=float, default=None, help="Confidence threshold (default: from config)"
+    )
+    parser.add_argument(
+        "--iou", type=float, default=None, help="NMS IoU threshold (default: from config)"
+    )
+    parser.add_argument(
+        "--imgsz", type=int, default=None, help="Inference image size (default: from config, 640)"
+    )
+    parser.add_argument(
+        "--device", default="cpu", help="Inference device: cpu, cuda, 0, ... (default: cpu)"
+    )
+    parser.add_argument(
+        "--track", action="store_true", help="Track objects across frames with the SORT tracker"
+    )
+    parser.add_argument(
+        "--output",
+        "-o",
+        default="runs/cli",
+        help="Directory for annotated output (default: runs/cli)",
+    )
     parser.add_argument(
         "--save-json",
         nargs="?",
         const="",
         default=None,
         metavar="PATH",
-        help="Write per-frame detections and a summary as JSON (default path: <output>/detections.json)",
+        help=(
+            "Write per-frame detections and a summary as JSON "
+            "(default path: <output>/detections.json)"
+        ),
     )
-    parser.add_argument("--no-save", action="store_true", help="Do not write annotated images or video")
+    parser.add_argument(
+        "--no-save", action="store_true", help="Do not write annotated images or video"
+    )
     parser.add_argument("--max-frames", type=int, default=None, help="Stop after this many frames")
-    parser.add_argument("--log-every", type=int, default=30, help="Log progress every N frames (default: 30)")
+    parser.add_argument(
+        "--log-every", type=int, default=30, help="Log progress every N frames (default: 30)"
+    )
     parser.add_argument("-q", "--quiet", action="store_true", help="Only log warnings and errors")
     return parser
 
@@ -151,7 +185,7 @@ def load_settings(args: argparse.Namespace) -> dict[str, Any]:
     else:
         model_path = Path(config.get_model_path()).expanduser()
         if not model_path.is_absolute():
-            # Relative paths in the config are resolved against the config file, then the project root.
+            # Resolve relative config paths against the config file, then the project root.
             candidate = config_path.parent / model_path
             model_path = candidate if candidate.is_file() else PROJECT_ROOT / model_path
 
@@ -226,7 +260,10 @@ def _iter_frames(
     try:
         if not capture.isOpened():
             raise CliError(
-                f"Could not open {'camera' if source.kind == 'camera' else 'video'}: {source.label}",
+                (
+                    f"Could not open {'camera' if source.kind == 'camera' else 'video'}: "
+                    f"{source.label}"
+                ),
                 EXIT_RUNTIME_ERROR,
             )
         fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
@@ -248,7 +285,9 @@ def _round_box(bbox: Sequence[float]) -> list[float]:
 def _record(det: dict[str, Any], tracked: bool) -> dict[str, Any]:
     item: dict[str, Any] = {
         "class_name": det["class_name"],
-        "confidence": round(float(det["confidence"]), 4) if det.get("confidence") is not None else None,
+        "confidence": round(float(det["confidence"]), 4)
+        if det.get("confidence") is not None
+        else None,
         "bbox": _round_box(det["bbox"]),
     }
     if "class_id" in det:
@@ -270,15 +309,24 @@ def run(args: argparse.Namespace) -> int:
     save_media = not args.no_save
     json_path: Path | None = None
     if args.save_json is not None:
-        json_path = Path(args.save_json).expanduser() if args.save_json else output_dir / "detections.json"
+        json_path = (
+            Path(args.save_json).expanduser() if args.save_json else output_dir / "detections.json"
+        )
 
     logger.info("Source: %s (%s)", source.label, source.kind)
     logger.info(
         "Model: %s | device=%s imgsz=%d conf=%.2f iou=%.2f track=%s",
-        settings["model"], settings["device"], settings["imgsz"], settings["conf"], settings["iou"], args.track,
+        settings["model"],
+        settings["device"],
+        settings["imgsz"],
+        settings["conf"],
+        settings["iou"],
+        args.track,
     )
 
-    detector = YOLOv8Detector(str(settings["model"]), imgsz=settings["imgsz"], device=settings["device"])
+    detector = YOLOv8Detector(
+        str(settings["model"]), imgsz=settings["imgsz"], device=settings["device"]
+    )
     if detector.model is None:
         raise CliError(f"Could not load model: {settings['model']}", EXIT_RUNTIME_ERROR)
     class_names = [str(name) for name in detector.classes.values()]
@@ -302,7 +350,9 @@ def run(args: argparse.Namespace) -> int:
 
     try:
         for index, path, frame, fps_hint in _iter_frames(source, args.max_frames):
-            detections = detector.detect(frame, conf=settings["conf"], iou=settings["iou"], imgsz=settings["imgsz"])
+            detections = detector.detect(
+                frame, conf=settings["conf"], iou=settings["iou"], imgsz=settings["imgsz"]
+            )
             if tracker is not None:
                 tracker.update(detections)
                 # Same rule as the desktop app: show every track matched in this frame.
@@ -346,16 +396,25 @@ def run(args: argparse.Namespace) -> int:
                         height, width = annotated.shape[:2]
                         out_fps = fps_hint if fps_hint and fps_hint > 0 else 25.0
                         writer = cv2.VideoWriter(
-                            str(video_path), cv2.VideoWriter.fourcc(*"mp4v"), out_fps, (width, height)
+                            str(video_path),
+                            cv2.VideoWriter.fourcc(*"mp4v"),
+                            out_fps,
+                            (width, height),
                         )
                         if not writer.isOpened():
-                            raise CliError(f"Could not open video writer: {video_path}", EXIT_RUNTIME_ERROR)
+                            raise CliError(
+                                f"Could not open video writer: {video_path}", EXIT_RUNTIME_ERROR
+                            )
                     writer.write(annotated)
 
             processed += 1
             if processed % args.log_every == 0:
                 elapsed = time.perf_counter() - started
-                logger.info("Processed %d frames (%.1f FPS)", processed, processed / elapsed if elapsed > 0 else 0.0)
+                logger.info(
+                    "Processed %d frames (%.1f FPS)",
+                    processed,
+                    processed / elapsed if elapsed > 0 else 0.0,
+                )
     except KeyboardInterrupt:
         interrupted = True
         logger.warning("Interrupted, saving partial results")
@@ -377,7 +436,9 @@ def run(args: argparse.Namespace) -> int:
     }
     if tracker is not None:
         summary["unique_tracks"] = {name: len(unique_tracks.get(name, ())) for name in class_names}
-        summary["count_note"] = "per_class counts tracked objects once per frame; unique_tracks counts distinct IDs"
+        summary["count_note"] = (
+            "per_class counts tracked objects once per frame; unique_tracks counts distinct IDs"
+        )
 
     if json_path is not None:
         payload = {

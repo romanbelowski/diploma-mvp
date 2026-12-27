@@ -49,7 +49,9 @@ def test_detection_details_are_debug_only(level, caplog, capsys):
     expected = []
     if level == logging.DEBUG:
         expected.append((app.__name__, logging.DEBUG, "Detection: class=sample, bbox=None"))
-    expected.append((app.__name__, logging.WARNING, "Expected a four-value bounding box, got NoneType"))
+    expected.append(
+        (app.__name__, logging.WARNING, "Expected a four-value bounding box, got NoneType")
+    )
     assert caplog.record_tuples == expected
     assert capsys.readouterr().out == ""
 

@@ -41,22 +41,28 @@ class Tracker:
         kf = KalmanFilter(dim_x=7, dim_z=4)  # State: [x, y, s, r, x', y', s']
         dt = 1.0
 
-        kf.F = np.array([
-            [1, 0, 0, 0, dt, 0, 0],
-            [0, 1, 0, 0, 0, dt, 0],
-            [0, 0, 1, 0, 0, 0, dt],
-            [0, 0, 0, 1, 0, 0, 0],
-            [0, 0, 0, 0, 1, 0, 0],
-            [0, 0, 0, 0, 0, 1, 0],
-            [0, 0, 0, 0, 0, 0, 1],
-        ], dtype=float)
+        kf.F = np.array(
+            [
+                [1, 0, 0, 0, dt, 0, 0],
+                [0, 1, 0, 0, 0, dt, 0],
+                [0, 0, 1, 0, 0, 0, dt],
+                [0, 0, 0, 1, 0, 0, 0],
+                [0, 0, 0, 0, 1, 0, 0],
+                [0, 0, 0, 0, 0, 1, 0],
+                [0, 0, 0, 0, 0, 0, 1],
+            ],
+            dtype=float,
+        )
 
-        kf.H = np.array([
-            [1, 0, 0, 0, 0, 0, 0],
-            [0, 1, 0, 0, 0, 0, 0],
-            [0, 0, 1, 0, 0, 0, 0],
-            [0, 0, 0, 1, 0, 0, 0],
-        ], dtype=float)
+        kf.H = np.array(
+            [
+                [1, 0, 0, 0, 0, 0, 0],
+                [0, 1, 0, 0, 0, 0, 0],
+                [0, 0, 1, 0, 0, 0, 0],
+                [0, 0, 0, 1, 0, 0, 0],
+            ],
+            dtype=float,
+        )
 
         kf.R[2:, 2:] *= 10.0
         kf.Q[-1, -1] *= 0.01
@@ -221,5 +227,7 @@ class Tracker:
             else:
                 matches.append((d_idx, t_idx))
 
-        matched_arr = np.array(matches, dtype=int).reshape(-1, 2) if matches else np.empty((0, 2), dtype=int)
+        matched_arr = (
+            np.array(matches, dtype=int).reshape(-1, 2) if matches else np.empty((0, 2), dtype=int)
+        )
         return matched_arr, unmatched_detections, unmatched_tracks

@@ -79,7 +79,9 @@ class TestVisualizer:
         assert not np.array_equal(with_traj, without_traj)
 
         # Class filter omits track_b completely
-        filtered = vis.draw_tracks(create_test_image(), [track_a, track_b], enabled_classes=["tank"])
+        filtered = vis.draw_tracks(
+            create_test_image(), [track_a, track_b], enabled_classes=["tank"]
+        )
         assert np.all(filtered[230:370, 330:470] == 0)
 
     def test_draw_tracks_respects_trajectory_length(self):

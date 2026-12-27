@@ -34,8 +34,18 @@ class FakeDetector:
         self.calls.append({"conf": conf, "iou": iou, "imgsz": imgsz})
         shift = 2.0 * len(self.calls)  # move boxes slightly so the tracker can follow them
         return [
-            {"bbox": (10 + shift, 10, 60 + shift, 60), "confidence": 0.9, "class_id": 0, "class_name": "car"},
-            {"bbox": (100, 100 + shift, 140, 180 + shift), "confidence": 0.8, "class_id": 2, "class_name": "person"},
+            {
+                "bbox": (10 + shift, 10, 60 + shift, 60),
+                "confidence": 0.9,
+                "class_id": 0,
+                "class_name": "car",
+            },
+            {
+                "bbox": (100, 100 + shift, 140, 180 + shift),
+                "confidence": 0.8,
+                "class_id": 2,
+                "class_name": "person",
+            },
         ]
 
 
@@ -66,6 +76,7 @@ def make_video(path: Path, frames=8, width=160, height=120, fps=10.0) -> Path:
 
 # --- argument parsing -------------------------------------------------------
 
+
 def test_parser_defaults():
     args = cli.build_parser().parse_args(["clip.mp4"])
     assert args.source == "clip.mp4"
@@ -80,13 +91,38 @@ def test_parser_defaults():
 
 
 def test_parser_all_options():
-    args = cli.build_parser().parse_args([
-        "--source", "clip.mp4", "--model", "m.pt", "--conf", "0.4", "--iou", "0.5", "--imgsz", "1024",
-        "--device", "cuda", "--track", "--output", "out", "--save-json", "out/d.json", "--no-save",
-        "--max-frames", "5",
-    ])
+    args = cli.build_parser().parse_args(
+        [
+            "--source",
+            "clip.mp4",
+            "--model",
+            "m.pt",
+            "--conf",
+            "0.4",
+            "--iou",
+            "0.5",
+            "--imgsz",
+            "1024",
+            "--device",
+            "cuda",
+            "--track",
+            "--output",
+            "out",
+            "--save-json",
+            "out/d.json",
+            "--no-save",
+            "--max-frames",
+            "5",
+        ]
+    )
     assert args.source_opt == "clip.mp4"
-    assert (args.model, args.conf, args.iou, args.imgsz, args.device) == ("m.pt", 0.4, 0.5, 1024, "cuda")
+    assert (args.model, args.conf, args.iou, args.imgsz, args.device) == (
+        "m.pt",
+        0.4,
+        0.5,
+        1024,
+        "cuda",
+    )
     assert args.track and args.no_save
     assert args.output == "out"
     assert args.save_json == "out/d.json"
@@ -103,14 +139,17 @@ def test_config_defaults_and_cli_overrides(tmp_path):
     model.touch()
     config = tmp_path / "config.yaml"
     config.write_text(
-        f"model:\n  path: {model}\n  confidence_threshold: 0.6\n  iou_threshold: 0.7\n  imgsz: 320\n"
+        f"model:\n  path: {model}\n  confidence_threshold: 0.6\n"
+        "  iou_threshold: 0.7\n  imgsz: 320\n"
     )
     parser = cli.build_parser()
     settings = cli.load_settings(parser.parse_args(["x", "--config", str(config)]))
     assert settings["model"] == model
     assert (settings["conf"], settings["iou"], settings["imgsz"]) == (0.6, 0.7, 320)
 
-    settings = cli.load_settings(parser.parse_args(["x", "--config", str(config), "--conf", "0.3", "--imgsz", "640"]))
+    settings = cli.load_settings(
+        parser.parse_args(["x", "--config", str(config), "--conf", "0.3", "--imgsz", "640"])
+    )
     assert (settings["conf"], settings["iou"], settings["imgsz"]) == (0.3, 0.7, 640)
 
 
@@ -121,6 +160,7 @@ def test_repo_config_points_to_default_model():
 
 
 # --- source-type detection --------------------------------------------------
+
 
 def test_detect_source_types(tmp_path):
     image = make_image(tmp_path / "frame.PNG")
@@ -143,6 +183,7 @@ def test_detect_source_errors(tmp_path):
 
 
 # --- end-to-end runs with a mocked model ------------------------------------
+
 
 def test_image_json_output_structure(tmp_path, fake_detector):
     image = make_image(tmp_path / "frame.jpg")
@@ -173,9 +214,18 @@ def test_video_with_tracking_json_and_max_frames(tmp_path, fake_detector):
     video = make_video(tmp_path / "clip.mp4", frames=8)
     out = tmp_path / "out"
     json_path = tmp_path / "result.json"
-    code = cli.main([
-        str(video), "--track", "--max-frames", "5", "--output", str(out), "--save-json", str(json_path),
-    ])
+    code = cli.main(
+        [
+            str(video),
+            "--track",
+            "--max-frames",
+            "5",
+            "--output",
+            str(out),
+            "--save-json",
+            str(json_path),
+        ]
+    )
     assert code == 0
 
     data = json.loads(json_path.read_text())
@@ -211,10 +261,22 @@ def test_folder_and_no_save(tmp_path, fake_detector):
 
 def test_cli_thresholds_reach_detector(tmp_path, fake_detector):
     image = make_image(tmp_path / "frame.jpg")
-    code = cli.main([
-        str(image), "--conf", "0.5", "--iou", "0.6", "--imgsz", "320", "--device", "cpu",
-        "--no-save", "--output", str(tmp_path / "out"),
-    ])
+    code = cli.main(
+        [
+            str(image),
+            "--conf",
+            "0.5",
+            "--iou",
+            "0.6",
+            "--imgsz",
+            "320",
+            "--device",
+            "cpu",
+            "--no-save",
+            "--output",
+            str(tmp_path / "out"),
+        ]
+    )
     assert code == 0
     detector = fake_detector.instances[-1]
     assert detector.device == "cpu"
@@ -223,6 +285,7 @@ def test_cli_thresholds_reach_detector(tmp_path, fake_detector):
 
 
 # --- errors -----------------------------------------------------------------
+
 
 def test_missing_model_returns_error(tmp_path, fake_detector, caplog):
     image = make_image(tmp_path / "frame.jpg")
@@ -251,25 +314,32 @@ def test_invalid_threshold_returns_error(tmp_path, fake_detector, caplog):
 
 # --- no GUI dependency ------------------------------------------------------
 
+
 def test_cli_does_not_import_qt():
     code = (
         "import sys; import core.cli; "
         "qt = [m for m in sys.modules if m.startswith(('PyQt5', 'PyQt6', 'PySide'))]; "
         "print(qt); sys.exit(1 if qt or 'ui' in sys.modules or 'ui.app' in sys.modules else 0)"
     )
-    result = subprocess.run([sys.executable, "-c", code], cwd=PROJECT_ROOT, capture_output=True, text=True)
+    result = subprocess.run(
+        [sys.executable, "-c", code], cwd=PROJECT_ROOT, capture_output=True, text=True
+    )
     assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_cli_module_runs_as_script():
     result = subprocess.run(
-        [sys.executable, "-m", "core.cli", "--help"], cwd=PROJECT_ROOT, capture_output=True, text=True
+        [sys.executable, "-m", "core.cli", "--help"],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
     )
     assert result.returncode == 0
     assert "--save-json" in result.stdout
 
 
 # --- optional real-model smoke test -----------------------------------------
+
 
 @pytest.mark.skipif(not REAL_MODEL.is_file(), reason="models/my_model.pt not available")
 def test_real_model_on_synthetic_frame():

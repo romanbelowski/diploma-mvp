@@ -33,8 +33,6 @@ class TestTrackerGeometry:
         assert tracker._iou(box, (200.0, 200.0, 300.0, 300.0)) == 0.0
         assert tracker._iou((10.0, 10.0, 10.0, 10.0), box) == 0.0
 
-
-
     def test_iou_batch_matches_scalar_iou_and_handles_empty(self):
         tracker = Tracker()
         dets = np.array([[0, 0, 100, 100], [50, 0, 150, 100], [200, 200, 250, 250]], dtype=float)

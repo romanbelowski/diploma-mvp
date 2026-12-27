@@ -66,6 +66,7 @@ def load_gui_config(config_path=PROJECT_ROOT / "config.yaml", model=None):
 
 class VideoThread(QThread):
     """Thread for video processing"""
+
     update_frame = pyqtSignal(np.ndarray, list)
     update_fps = pyqtSignal(float)
     error_occurred = pyqtSignal(str)
@@ -287,7 +288,7 @@ class MainWindow(QMainWindow):
     """Main application window"""
 
     IDLE_MESSAGE = "Open a video file or select the camera to begin."
-    
+
     def __init__(self, config=None):
         super().__init__()
         self.config = config if config is not None else load_gui_config()
@@ -309,58 +310,58 @@ class MainWindow(QMainWindow):
         self.video_thread.update_frame.connect(self.update_frame)
         self.video_thread.update_fps.connect(self.update_fps)
         self.video_thread.error_occurred.connect(self.show_error)
-        
+
         # Initialize current frame reference and class counts
         self.current_frame = None
         self.class_counts = {}
-        
+
         # Setup UI
         self.setup_ui()
-        
+
         # Setup timers
         self.stats_timer = QTimer(self)
         self.stats_timer.timeout.connect(self.update_statistics)
         self.stats_timer.start(1000)  # Update every second
-        
+
         self.resource_timer = QTimer(self)
         self.resource_timer.timeout.connect(self.update_resources)
         self.resource_timer.start(1000)  # Update every second
-        
+
         self.set_playback_enabled(False)
 
     def setup_ui(self):
         """Setup user interface"""
         self.setWindowTitle("Aerial imagery viewer")
         self.setMinimumSize(1000, 700)
-        
+
         # Create central widget and layout
         self.central_widget = QWidget(self)
         self.setCentralWidget(self.central_widget)
         main_layout = QVBoxLayout(self.central_widget)
-        
+
         # Create video display
         self.display_label = QLabel(self.IDLE_MESSAGE)
         self.display_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.display_label.setStyleSheet("background-color: #17191c; color: #e5e7eb; padding: 8px;")
         self.display_label.setMinimumSize(640, 480)
         main_layout.addWidget(self.display_label)
-        
+
         # FPS counter in status bar
         self.fps_label = QLabel("FPS: 0")
         self.statusBar().addPermanentWidget(self.fps_label)
-        
+
         # Create toolbar
         self.create_toolbar()
-        
+
         # Create settings panel
         self.create_settings_panel()
-        
+
         # Create statistics panel
         self.create_stats_panel()
-        
+
         # Create resource monitor panel
         self.create_resource_monitor()
-        
+
     def update_frame(self, frame, detections):
         """Update displayed frame with detections"""
         if frame is None:
@@ -378,27 +379,34 @@ class MainWindow(QMainWindow):
         # Draw detections on frame
         for det in detections:
             # Check if this class is enabled
-            cls_name = det['class_name']
+            cls_name = det["class_name"]
             if cls_name in self.class_checkboxes and self.class_checkboxes[cls_name].isChecked():
                 # Update count
                 self.class_counts[cls_name] = self.class_counts.get(cls_name, 0) + 1
 
                 # Get bounding box - handle different possible formats
-                bbox = det['bbox']
+                bbox = det["bbox"]
                 logger.debug("Detection: class=%s, bbox=%s", cls_name, bbox)
-                
+
                 # Handle different bbox formats
-                if isinstance(bbox, tuple) and len(bbox) == 4 or isinstance(bbox, list) and len(bbox) == 4:
+                if (
+                    isinstance(bbox, tuple)
+                    and len(bbox) == 4
+                    or isinstance(bbox, list)
+                    and len(bbox) == 4
+                ):
                     x1, y1, x2, y2 = bbox
                 else:
-                    logger.warning("Expected a four-value bounding box, got %s", type(bbox).__name__)
+                    logger.warning(
+                        "Expected a four-value bounding box, got %s", type(bbox).__name__
+                    )
                     continue
-                    
-                confidence = det.get('confidence')
+
+                confidence = det.get("confidence")
 
                 color = self.class_colors.get(cls_name, (255, 255, 255))
 
-                trajectory = det.get('trajectory') or []
+                trajectory = det.get("trajectory") or []
                 if self.show_trajectory.isChecked() and len(trajectory) > 1:
                     points = [(int(px), int(py)) for px, py in trajectory]
                     for start, end in zip(points, points[1:], strict=False):
@@ -410,13 +418,12 @@ class MainWindow(QMainWindow):
 
                 # Add label with class name and confidence
                 label = cls_name
-                if 'id' in det:
+                if "id" in det:
                     label += f" #{det['id']}"
                 if self.show_confidence.isChecked() and confidence is not None:
                     label += f": {confidence:.2f}"
 
-                cv2.putText(frame, label, (x1, y1 - 10),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
+                cv2.putText(frame, label, (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
 
         # Convert OpenCV frame (BGR) to QImage (RGB)
         rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -429,9 +436,10 @@ class MainWindow(QMainWindow):
         scaled_pixmap = pixmap.scaled(
             self.display_label.size(),
             Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation)
+            Qt.TransformationMode.SmoothTransformation,
+        )
         self.display_label.setPixmap(scaled_pixmap)
-        
+
     def create_toolbar(self):
         """Create main toolbar"""
         self.toolbar = self.addToolBar("Playback")
@@ -450,14 +458,18 @@ class MainWindow(QMainWindow):
         self.prev_frame_action = action("media-skip-backward", "Previous frame", self.prev_frame)
         self.next_frame_action = action("media-skip-forward", "Next frame", self.next_frame)
         self.toolbar.addSeparator()
-        self.start_stop_action = action("media-playback-pause", "Stop detection", self.toggle_processing)
+        self.start_stop_action = action(
+            "media-playback-pause", "Stop detection", self.toggle_processing
+        )
         self.screenshot_action = action("camera-photo", "Save frame", self.take_screenshot)
 
     def create_settings_panel(self):
         """Create settings sidebar"""
         # Create dock widget for settings panel
         self.settings_dock = QDockWidget("Settings", self)
-        self.settings_dock.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea | Qt.DockWidgetArea.LeftDockWidgetArea)
+        self.settings_dock.setAllowedAreas(
+            Qt.DockWidgetArea.RightDockWidgetArea | Qt.DockWidgetArea.LeftDockWidgetArea
+        )
 
         # Container for settings
         settings_container = QWidget()
@@ -490,7 +502,7 @@ class MainWindow(QMainWindow):
         # Model selection
         detection_layout.addWidget(QLabel("Model"), 2, 0)
         self.model_combo = QComboBox()
-        
+
         # Get available models
         model_path = Path(self.config.get_model_path())
         available_models = YOLOv8Detector.get_available_models(model_path.parent)
@@ -589,9 +601,11 @@ class MainWindow(QMainWindow):
         """Create statistics panel"""
         # Create dock widget for statistics
         self.stats_dock = QDockWidget("Statistics", self)
-        self.stats_dock.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea |
-                                        Qt.DockWidgetArea.LeftDockWidgetArea |
-                                        Qt.DockWidgetArea.BottomDockWidgetArea)
+        self.stats_dock.setAllowedAreas(
+            Qt.DockWidgetArea.RightDockWidgetArea
+            | Qt.DockWidgetArea.LeftDockWidgetArea
+            | Qt.DockWidgetArea.BottomDockWidgetArea
+        )
 
         # Container for statistics
         stats_container = QWidget()
@@ -601,7 +615,9 @@ class MainWindow(QMainWindow):
         self.stats_table = QTableWidget(0, 2)
         self.stats_table.setHorizontalHeaderLabels(["Class", "Count"])
         self.stats_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.stats_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.stats_table.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.ResizeToContents
+        )
         stats_layout.addWidget(self.stats_table)
 
         # Set statistics widget in dock
@@ -614,8 +630,9 @@ class MainWindow(QMainWindow):
         """Create system resource monitoring panel"""
         # Create dock widget for resource monitor
         self.monitor_dock = QDockWidget("System resources", self)
-        self.monitor_dock.setAllowedAreas(Qt.DockWidgetArea.TopDockWidgetArea |
-                                          Qt.DockWidgetArea.BottomDockWidgetArea)
+        self.monitor_dock.setAllowedAreas(
+            Qt.DockWidgetArea.TopDockWidgetArea | Qt.DockWidgetArea.BottomDockWidgetArea
+        )
 
         # Container for resource monitors
         monitor_container = QWidget()
@@ -682,7 +699,7 @@ class MainWindow(QMainWindow):
         metrics = self.system_monitor.get_all_metrics()
 
         # Update CPU
-        cpu_usage = metrics['cpu']
+        cpu_usage = metrics["cpu"]
         self.cpu_label.setText(f"CPU: {cpu_usage:.1f}%")
         self.cpu_bar.setValue(int(cpu_usage))
 
@@ -695,7 +712,7 @@ class MainWindow(QMainWindow):
             self.cpu_bar.setStyleSheet("QProgressBar::chunk { background-color: red; }")
 
         # Update RAM
-        ram_usage = metrics['ram']
+        ram_usage = metrics["ram"]
         self.ram_label.setText(f"RAM: {ram_usage:.1f}%")
         self.ram_bar.setValue(int(ram_usage))
 
@@ -709,7 +726,7 @@ class MainWindow(QMainWindow):
 
         # Update GPU if available
         if self.system_monitor.gpu_available:
-            gpu_usage = metrics['gpu']
+            gpu_usage = metrics["gpu"]
             self.gpu_label.setText(f"GPU: {gpu_usage:.1f}%")
             self.gpu_bar.setValue(int(gpu_usage))
 
@@ -721,7 +738,7 @@ class MainWindow(QMainWindow):
             else:
                 self.gpu_bar.setStyleSheet("QProgressBar::chunk { background-color: red; }")
 
-            gpu_mem = metrics['gpu_memory']
+            gpu_mem = metrics["gpu_memory"]
             self.gpu_mem_label.setText(f"GPU RAM: {gpu_mem:.1f}%")
             self.gpu_mem_bar.setValue(int(gpu_mem))
 
@@ -752,10 +769,7 @@ class MainWindow(QMainWindow):
     def open_file(self):
         """Open video file"""
         file_path, _ = QFileDialog.getOpenFileName(
-            self,
-            "Open a video file",
-            "",
-            "Video files (*.mp4 *.avi *.mov *.mkv);;All files (*)"
+            self, "Open a video file", "", "Video files (*.mp4 *.avi *.mov *.mkv);;All files (*)"
         )
 
         if file_path:
@@ -825,10 +839,7 @@ class MainWindow(QMainWindow):
 
         # Get file path from save dialog
         file_path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Save frame",
-            f"screenshot_{int(time.time())}.png",
-            "Images (*.png *.jpg)"
+            self, "Save frame", f"screenshot_{int(time.time())}.png", "Images (*.png *.jpg)"
         )
 
         if file_path:
@@ -885,8 +896,12 @@ class MainWindow(QMainWindow):
 def main():
     """Application entry point"""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
-    parser = argparse.ArgumentParser(description="Open the desktop application.", allow_abbrev=False)
-    parser.add_argument("--config", type=Path, default=PROJECT_ROOT / "config.yaml", help="YAML settings file")
+    parser = argparse.ArgumentParser(
+        description="Open the desktop application.", allow_abbrev=False
+    )
+    parser.add_argument(
+        "--config", type=Path, default=PROJECT_ROOT / "config.yaml", help="YAML settings file"
+    )
     parser.add_argument("--model", type=Path, help="Override the model path in the settings file")
     args, qt_args = parser.parse_known_args()
     app = QApplication([sys.argv[0], *qt_args])

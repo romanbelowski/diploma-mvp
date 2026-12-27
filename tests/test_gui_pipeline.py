@@ -68,7 +68,9 @@ def run_frames(window, count):
     """Process frames through the worker and collect the emitted detections."""
     emitted = []
     worker = window.video_thread
-    worker.update_frame.connect(lambda frame, detections: emitted.append((frame.copy(), detections)))
+    worker.update_frame.connect(
+        lambda frame, detections: emitted.append((frame.copy(), detections))
+    )
     for _ in range(count):
         worker.process_frame(np.zeros((480, 640, 3), dtype=np.uint8))
     worker.update_frame.disconnect()
@@ -137,7 +139,15 @@ def test_tracker_keeps_ids_across_frames():
     tracker = Tracker()
     ids = []
     for step in range(5):
-        tracker.update([{"bbox": (10 + step * 3, 10, 60 + step * 3, 60), "class_name": "car", "confidence": 0.8}])
+        tracker.update(
+            [
+                {
+                    "bbox": (10 + step * 3, 10, 60 + step * 3, 60),
+                    "class_name": "car",
+                    "confidence": 0.8,
+                }
+            ]
+        )
         ids.append([track["id"] for track in tracker.active_tracks()])
     assert ids == [[0]] * 5
     assert all(isinstance(value, float) for value in tracker.active_tracks()[0]["bbox"])
@@ -152,7 +162,11 @@ def test_track_ids_persist_across_frames(window):
     ids = [sorted(det["id"] for det in detections) for _, detections in emitted]
     assert ids == [[0, 1]] * 5
     assert [det["class_name"] for det in emitted[-1][1]] == ["car", "tank"]
-    assert all(len(det["trajectory"]) == index + 1 for index, (_, dets) in enumerate(emitted) for det in dets)
+    assert all(
+        len(det["trajectory"]) == index + 1
+        for index, (_, dets) in enumerate(emitted)
+        for det in dets
+    )
 
 
 def test_trajectory_history_is_bounded(window):

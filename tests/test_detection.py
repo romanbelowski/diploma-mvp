@@ -36,10 +36,12 @@ class TestYOLOv8Detector:
     def test_detect_parses_boxes_and_forwards_thresholds(self, mock_yolo):
         instance = mock_yolo.return_value
         instance.return_value = [
-            MockYOLOResults([
-                [100, 100, 200, 200, 0.9, 3],
-                [300, 300, 400, 400, 0.8, 0],
-            ])
+            MockYOLOResults(
+                [
+                    [100, 100, 200, 200, 0.9, 3],
+                    [300, 300, 400, 400, 0.8, 0],
+                ]
+            )
         ]
         detector = YOLOv8Detector("models/test_model.pt")
         frame = create_test_image()

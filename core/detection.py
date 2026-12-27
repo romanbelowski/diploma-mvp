@@ -99,12 +99,14 @@ class YOLOv8Detector:
             detections: list[dict[str, Any]] = []
             for x1, y1, x2, y2, score, cls in boxes_data.tolist():
                 cls_id = int(cls)
-                detections.append({
-                    "bbox": (float(x1), float(y1), float(x2), float(y2)),
-                    "confidence": float(score),
-                    "class_id": cls_id,
-                    "class_name": self.classes[cls_id],
-                })
+                detections.append(
+                    {
+                        "bbox": (float(x1), float(y1), float(x2), float(y2)),
+                        "confidence": float(score),
+                        "class_id": cls_id,
+                        "class_name": self.classes[cls_id],
+                    }
+                )
             return detections
 
         except Exception as e:

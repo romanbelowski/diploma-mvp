@@ -43,7 +43,9 @@ def load_frames(video_path: str | None, count: int, width: int, height: int) -> 
     return [base.copy() for _ in range(count)]
 
 
-def benchmark_detect_only(detector: YOLOv8Detector, frames: list[np.ndarray], conf: float, iou: float) -> float:
+def benchmark_detect_only(
+    detector: YOLOv8Detector, frames: list[np.ndarray], conf: float, iou: float
+) -> float:
     detector.detect(frames[0], conf=conf, iou=iou)  # warm-up
     t0 = time.perf_counter()
     for frame in frames:
@@ -75,16 +77,22 @@ def benchmark_full_pipeline(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Benchmark YOLOv8 detection and tracking pipeline.")
+    parser = argparse.ArgumentParser(
+        description="Benchmark YOLOv8 detection and tracking pipeline."
+    )
     parser.add_argument("--model", default=str(PROJECT_ROOT / "models" / "my_model.pt"))
-    parser.add_argument("--video", default=None, help="Path to a video file (synthetic frames if omitted)")
+    parser.add_argument(
+        "--video", default=None, help="Path to a video file (synthetic frames if omitted)"
+    )
     parser.add_argument("--frames", type=int, default=60, help="Number of frames to benchmark")
     parser.add_argument("--width", type=int, default=1280)
     parser.add_argument("--height", type=int, default=720)
     parser.add_argument("--conf", type=float, default=0.25)
     parser.add_argument("--iou", type=float, default=0.45)
     parser.add_argument("--imgsz", type=int, default=640)
-    parser.add_argument("--profile", action="store_true", help="Print top cProfile hotspots for full pipeline")
+    parser.add_argument(
+        "--profile", action="store_true", help="Print top cProfile hotspots for full pipeline"
+    )
     args = parser.parse_args()
 
     frames = load_frames(args.video, args.frames, args.width, args.height)
@@ -94,7 +102,10 @@ def main() -> None:
         raise RuntimeError(f"Failed to load model: {args.model}")
 
     print(f"CPU: {platform.processor() or platform.machine()} ({os.cpu_count()} logical cores)")
-    print(f"Model: {args.model} | imgsz={args.imgsz} | Frames: {len(frames)} | Frame shape: {frames[0].shape[1]}x{frames[0].shape[0]}")
+    print(
+        f"Model: {args.model} | imgsz={args.imgsz} | Frames: {len(frames)} | "
+        f"Frame shape: {frames[0].shape[1]}x{frames[0].shape[0]}"
+    )
 
     fps_detect = benchmark_detect_only(detector, frames, args.conf, args.iou)
     print(f"Detect-only:       {fps_detect:6.2f} FPS ({1000.0 / fps_detect:.1f} ms/frame)")
