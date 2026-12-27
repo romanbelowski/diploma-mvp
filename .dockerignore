@@ -35,3 +35,5 @@ datasets
 
 # Optional second checkpoint (~52 MB); mount it with -v if needed
 models/yolov8m_custom.pt
+input/
+out/

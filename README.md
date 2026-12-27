@@ -80,6 +80,16 @@ docker run --rm -v "$PWD/models:/app/models:ro" -v "$PWD/out:/data/out" -v "$PWD
   diploma-mvp:cpu /data/clip.mp4 --model models/yolov8m_custom.pt --output /data/out
 ```
 
+### Docker Compose
+
+```bash
+mkdir -p input out && cp clip.mp4 input/
+docker compose build
+docker compose run --rm detector /data/in/clip.mp4 --track --output /data/out --save-json
+```
+
+Results (annotated video and `detections.json`) appear in `./out`.
+
 ## License
 
 This project is available under dual licensing terms:

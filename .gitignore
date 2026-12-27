@@ -241,3 +241,5 @@ config_local.yaml
 # Very large generated files
 *.profraw
 *.profraws
+input/
+out/

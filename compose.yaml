@@ -1,0 +1,11 @@
+# Headless detection/tracking via Docker Compose (CPU).
+#   mkdir -p input out && cp clip.mp4 input/
+#   docker compose run --rm detector /data/in/clip.mp4 --track --output /data/out --save-json
+services:
+  detector:
+    build: .
+    image: diploma-mvp:cpu
+    volumes:
+      - ./input:/data/in:ro
+      - ./out:/data/out
+    command: ["--help"]
