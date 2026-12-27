@@ -17,10 +17,18 @@ logger = logging.getLogger(__name__)
 class YOLOv8Detector:
     """YOLOv8 object detector."""
 
-    def __init__(self, model_path: str, imgsz: int = 640):
-        """Initialize detector and load model weights."""
+    def __init__(self, model_path: str, imgsz: int = 640, device: Optional[str] = None):
+        """Initialize detector and load model weights.
+
+        Args:
+            model_path: Path to the .pt checkpoint.
+            imgsz: Default inference image size.
+            device: Inference device such as "cpu", "cuda" or "0".
+                ``None`` keeps the Ultralytics default (auto-select).
+        """
         self.model_path = model_path
         self.imgsz = int(imgsz)
+        self.device = device
         self.model: Optional[YOLO] = None
         self.classes: Dict[int, str] = {}
         self.use_half: bool = False
@@ -31,7 +39,9 @@ class YOLOv8Detector:
         try:
             self.model = YOLO(self.model_path)
             self.classes = self.model.names
-            self.use_half = bool(torch.cuda.is_available())
+            self.use_half = bool(torch.cuda.is_available()) and self.device != "cpu"
+            if self.device is not None:
+                self.model.to(self.device)
             if hasattr(self.model, "fuse"):
                 try:
                     self.model.fuse()
@@ -68,6 +78,8 @@ class YOLOv8Detector:
             }
             if self.use_half:
                 options["half"] = True
+            if self.device is not None:
+                options["device"] = self.device
             if conf is not None:
                 options["conf"] = float(conf)
             if iou is not None:

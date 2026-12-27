@@ -1,0 +1,7 @@
+# Headless runtime (CLI / Docker): no Qt, OpenCV without GUI libraries.
+numpy>=2.0,<3
+opencv-python-headless>=4.10,<5
+PyYAML>=6.0,<7
+filterpy>=1.4.5,<2
+ultralytics>=8.0,<9
+scipy>=1.13,<2

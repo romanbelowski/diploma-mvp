@@ -32,6 +32,54 @@ The system addresses the unique challenges presented by drone-acquired data, inc
 
 See the [Python 3.11 test setup](tests/README.md) to run the suite locally without a GPU or display.
 
+## Headless CLI
+
+`core/cli.py` runs detection and tracking without the desktop window or a display.
+It accepts an image, a folder of images, a video file or a camera index.
+Defaults for the model, confidence, IoU and image size come from `config.yaml`; command-line options override them.
+
+```bash
+python -m pip install -r requirements.txt   # or requirements-cli.txt for a headless install without PyQt6
+
+# Image, folder or video; annotated results go to runs/cli
+python -m core.cli path/to/frame.jpg
+python -m core.cli path/to/frames/
+python -m core.cli path/to/clip.mp4 --output runs/cli --save-json
+
+# Tracking with the built-in SORT tracker
+python -m core.cli path/to/clip.mp4 --track --save-json runs/cli/tracked.json
+
+# Camera index, stop after 300 frames, no annotated output
+python -m core.cli 0 --max-frames 300 --no-save
+
+python -m core.cli --help
+```
+
+Options: `--model` (default `models/my_model.pt`), `--conf`, `--iou`, `--imgsz` (default 640), `--device` (default `cpu`),
+`--track`, `--output DIR`, `--save-json [PATH]`, `--no-save`, `--max-frames N`, `--config FILE`.
+The JSON file contains the detections of every frame and a summary with per-class counts and the average FPS.
+Exit codes: 0 on success, 1 on a runtime error, 2 on invalid arguments or a missing model or source.
+
+## Docker
+
+The CPU image runs the headless CLI as a non-root user and includes `models/my_model.pt`.
+
+```bash
+docker build -t diploma-mvp:cpu .
+
+# Show the CLI help
+docker run --rm diploma-mvp:cpu
+
+# Run on a local video; results are written to ./out
+mkdir -p out
+docker run --rm -v "$PWD/out:/data/out" -v "$PWD/clip.mp4:/data/clip.mp4:ro" \
+  diploma-mvp:cpu /data/clip.mp4 --track --output /data/out --save-json
+
+# Use the second checkpoint (not bundled in the image)
+docker run --rm -v "$PWD/models:/app/models:ro" -v "$PWD/out:/data/out" -v "$PWD/clip.mp4:/data/clip.mp4:ro" \
+  diploma-mvp:cpu /data/clip.mp4 --model models/yolov8m_custom.pt --output /data/out
+```
+
 ## License
 
 This project is available under dual licensing terms:

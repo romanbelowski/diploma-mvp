@@ -1,0 +1,37 @@
+# Version control and editor files
+.git
+.gitignore
+.idea
+.cursor
+.vscode
+
+# Python caches and virtualenvs
+__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.coverage
+htmlcov
+.venv
+venv
+env
+
+# Not needed at runtime in the headless image
+tests
+ui
+main.py
+run_tests.bat
+requirements.txt
+requirements-dev.txt
+LICENSE.md
+README.md
+
+# Outputs and data
+runs
+results
+outputs
+datasets
+*.log
+
+# Optional second checkpoint (~52 MB); mount it with -v if needed
+models/yolov8m_custom.pt
