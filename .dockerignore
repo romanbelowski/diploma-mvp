@@ -33,7 +33,7 @@ outputs
 datasets
 *.log
 
-# Optional second checkpoint (~52 MB); mount it with -v if needed
+# Optional second checkpoint from the v1.0.0 release; mount it with -v if needed
 models/yolov8m_custom.pt
 input/
 out/

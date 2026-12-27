@@ -76,10 +76,18 @@ The model returns these English class names. The vehicle terms follow the NATO t
 
 ## Model and results
 
-The repository contains two model files:
+The repository contains one model file, `models/my_model.pt`. It is the default model. It is a YOLOv8s model with the name "Kaggle v2". Training ran for 81 epochs at an image size of 1024 px on a Kaggle Tesla T4 GPU.
 
-- `models/my_model.pt` is the default model. It is a YOLOv8s model with the name "Kaggle v2". Training ran for 81 epochs at an image size of 1024 px on a Kaggle Tesla T4 GPU.
-- `models/yolov8m_custom.pt` is a second checkpoint, a YOLOv8m model. The Docker image does not contain this file.
+A second checkpoint, `yolov8m_custom.pt`, is a YOLOv8m model. It is not in the repository. It is an asset of the [v1.0.0 release](https://github.com/romanbelowski/diploma-mvp/releases/tag/v1.0.0), together with `my_model.pt`. To download the second checkpoint into `models/`, use one of these commands:
+
+```bash
+gh release download v1.0.0 -p yolov8m_custom.pt -D models
+
+# Alternative, after the repository is public:
+curl -L -o models/yolov8m_custom.pt https://github.com/romanbelowski/diploma-mvp/releases/download/v1.0.0/yolov8m_custom.pt
+```
+
+While the repository is private, the download needs authentication. Use `gh release download`, or use `curl` with a token.
 
 The default inference image size in `config.yaml` is 640 px. You can change it with the `--imgsz` option of the CLI.
 
@@ -213,7 +221,8 @@ mkdir -p out
 docker run --rm -v "$PWD/out:/data/out" -v "$PWD/clip.mp4:/data/clip.mp4:ro" \
   diploma-mvp:cpu /data/clip.mp4 --track --output /data/out --save-json
 
-# Use the second checkpoint (not in the image)
+# Use the second checkpoint (download it first, see Model and results)
+gh release download v1.0.0 -p yolov8m_custom.pt -D models
 docker run --rm -v "$PWD/models:/app/models:ro" -v "$PWD/out:/data/out" -v "$PWD/clip.mp4:/data/clip.mp4:ro" \
   diploma-mvp:cpu /data/clip.mp4 --model models/yolov8m_custom.pt --output /data/out
 ```
@@ -267,7 +276,7 @@ Keyboard shortcuts:
 │   └── cli.py             Headless command-line interface
 ├── ui/                    PyQt6 desktop application and theme
 ├── main.py                Starts the desktop application
-├── models/                my_model.pt (default) and yolov8m_custom.pt
+├── models/                my_model.pt (default model)
 ├── config.yaml            Model, tracking, colour and video settings
 ├── scripts/benchmark.py   Throughput benchmark
 ├── tests/                 pytest suite and test setup instructions

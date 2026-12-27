@@ -183,7 +183,6 @@ cython_debug/
 *.pb
 # Include our specific model files
 !models/my_model.pt
-!models/yolov8m_custom.pt
 
 # Dataset files
 *.jpg
