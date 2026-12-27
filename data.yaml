@@ -1,0 +1,22 @@
+# Dataset configuration for YOLOv8 training and evaluation.
+# The dataset is not included in this repository.
+# Place your YOLO-format dataset under the path below (or pass another YAML file):
+#
+#   datasets/drone/
+#   ├── images/
+#   │   ├── train/
+#   │   └── val/
+#   └── labels/
+#       ├── train/
+#       └── val/
+
+path: datasets/drone
+train: images/train
+val: images/val
+
+# Class order matches YOLO("models/my_model.pt").names
+names:
+  0: car
+  1: ifv
+  2: person
+  3: tank

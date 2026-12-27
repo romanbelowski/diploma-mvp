@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Dataset template `data.yaml` and training/evaluation wrappers `scripts/train.py` and `scripts/evaluate.py` with the Kaggle v2 defaults.
+
 ### Changed
 
 - Tracking overlay labels in `core/visualization.py` now show class name, track ID and confidence (for example `ifv #3 0.85`), matching the desktop GUI.

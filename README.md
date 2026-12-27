@@ -150,6 +150,17 @@ The table shows the number of images that contain each class:
 | `person` | 32 | 3 | 85 |
 | `tank` | 588 | 68 | 0 |
 
+### Training
+
+I trained `models/my_model.pt` from `yolov8s.pt` at an image size of 1024 px with the class order in `data.yaml` (`car`, `ifv`, `person`, `tank`). The Kaggle run used 100 maximum epochs with early-stopping patience 25 and stopped at epoch 81. It used batch size 16, cosine learning-rate decay, `close_mosaic=15`, `seed=42`, and the augmentation values in `scripts/train.py`. All other parameters kept their Ultralytics defaults.
+
+To train or evaluate on your own YOLO-format dataset, put the files in `datasets/drone/` (or set another path in `data.yaml`) and run:
+
+```bash
+python scripts/train.py --data data.yaml --device 0
+python scripts/evaluate.py --model models/my_model.pt --data data.yaml --imgsz 640
+```
+
 ## Requirements
 
 - Python 3.11 or later.
@@ -313,7 +324,11 @@ Keyboard shortcuts:
 ├── main.py                Starts the desktop application
 ├── models/                my_model.pt (default model)
 ├── config.yaml            Model, tracking, colour and video settings
-├── scripts/benchmark.py   Throughput benchmark
+├── data.yaml              YOLO dataset template and class order
+├── scripts/
+│   ├── benchmark.py       Throughput benchmark
+│   ├── evaluate.py        Validation wrapper
+│   └── train.py           Training wrapper with Kaggle v2 defaults
 ├── tests/                 pytest suite and test setup instructions
 ├── Dockerfile             CPU image for the CLI
 ├── compose.yaml           Docker Compose service for the CLI
