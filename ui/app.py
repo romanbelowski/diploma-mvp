@@ -2,6 +2,7 @@
 Main application module that integrates all components.
 """
 
+import logging
 import sys
 import os
 from pathlib import Path
@@ -32,6 +33,9 @@ from core.preprocessing import Preprocessor
 from core.system_monitor import SystemMonitor
 from core.config import Config
 
+logger = logging.getLogger(__name__)
+
+
 class VideoThread(QThread):
     """Thread for video processing"""
     update_frame = pyqtSignal(np.ndarray, list)
@@ -48,11 +52,15 @@ class VideoThread(QThread):
         self.model_path = model_path or "models/my_model.pt"
         try:
             self.detector = YOLOv8Detector(self.model_path)
-            print(f"Model loaded successfully from {self.model_path}")
         except Exception as e:
+            logger.exception("Failed to initialize detector for %s", self.model_path)
             self.error_occurred.emit(f"Failed to initialize model: {str(e)}")
             self.detector = None
-            print(f"[ERROR] Failed to initialize model: {e}")
+        else:
+            if self.detector.model is None:
+                logger.error("Failed to load model from %s", self.model_path)
+            else:
+                logger.info("Loaded model from %s", self.model_path)
         self.fps = 0
         self.process_enabled = True
         self.total_frames = 0
@@ -310,8 +318,7 @@ class MainWindow(QMainWindow):
 
                 # Get bounding box - handle different possible formats
                 bbox = det['bbox']
-                # Debug bbox format
-                print(f"Detection: class={cls_name}, bbox={bbox}")
+                logger.debug("Detection: class=%s, bbox=%s", cls_name, bbox)
                 
                 # Handle different bbox formats
                 if isinstance(bbox, tuple) and len(bbox) == 4:
@@ -319,7 +326,7 @@ class MainWindow(QMainWindow):
                 elif isinstance(bbox, list) and len(bbox) == 4:
                     x1, y1, x2, y2 = bbox
                 else:
-                    print(f"[WARNING] Unexpected bbox format: {bbox}")
+                    logger.warning("Expected a four-value bounding box, got %s", type(bbox).__name__)
                     continue
                     
                 confidence = det['confidence']
@@ -831,6 +838,7 @@ class MainWindow(QMainWindow):
 
 def main():
     """Application entry point"""
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     app = QApplication(sys.argv)
 
     # Try to set Fusion style
@@ -841,10 +849,10 @@ def main():
         window.show()
         sys.exit(app.exec())
     except Exception as e:
+        logger.exception("Application failed to start")
         QMessageBox.critical(None, "Error", f"Application failed to start: {str(e)}")
-        print(f"[ERROR] Application failed to start: {e}")
         sys.exit(1)
 
 
 if __name__ == "__main__":
-    main() 
+    main()
