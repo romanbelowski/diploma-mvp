@@ -340,12 +340,8 @@ If you use this software, cite the thesis:
 
 ## License
 
-This project uses dual licensing terms:
+This project uses the GNU Affero General Public License v3.0 (AGPL-3.0-only). I selected this license because the project depends on Ultralytics YOLOv8, which uses the AGPL-3.0 license.
 
-- **Non-commercial license:** free for non-commercial use, research and education.
-- **Commercial license:** required for commercial use.
+See [LICENSE](LICENSE) for the full license text.
 
-See [LICENSE.md](LICENSE.md) for the full terms and conditions.
-
-For questions about a commercial license, contact:
-Roman Hrabkov (roman.hrabkov@gmail.com)
+Author: [Roman Hrabkov](https://github.com/romanbelowski)

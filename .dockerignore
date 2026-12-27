@@ -23,7 +23,7 @@ ui
 main.py
 requirements.txt
 requirements-dev.txt
-LICENSE.md
+LICENSE
 README.md
 
 # Outputs and data
