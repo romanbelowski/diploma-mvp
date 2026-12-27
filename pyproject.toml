@@ -12,7 +12,7 @@ license = { file = "LICENSE.md" }
 authors = [{ name = "Roman Hrabkov" }]
 dependencies = [
     "numpy>=2.0,<3",
-    "opencv-python-headless>=4.10,<5",
+    "opencv-python-headless>=4.10,<6",
     "PyYAML>=6.0,<7",
     "filterpy>=1.4.5,<2",
     "ultralytics>=8.0,<9",
