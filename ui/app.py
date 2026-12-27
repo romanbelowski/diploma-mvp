@@ -8,26 +8,43 @@ import os
 import sys
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 
 import cv2
 import numpy as np
 from PyQt6.QtCore import QSignalBlocker, Qt, QThread, QTimer, pyqtSignal
-from PyQt6.QtGui import QAction, QIcon, QImage, QPixmap
+from PyQt6.QtGui import (
+    QAction,
+    QColor,
+    QFont,
+    QIcon,
+    QImage,
+    QKeySequence,
+    QPainter,
+    QPixmap,
+    QShortcut,
+)
 from PyQt6.QtWidgets import (
+    QAbstractItemView,
     QApplication,
     QCheckBox,
     QComboBox,
     QDockWidget,
     QFileDialog,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QListWidget,
     QMainWindow,
     QMessageBox,
     QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QSlider,
     QTableWidget,
     QTableWidgetItem,
@@ -43,6 +60,16 @@ from core.config import Config
 from core.detection import YOLOv8Detector
 from core.system_monitor import SystemMonitor
 from core.tracking import Tracker
+from ui.theme import (
+    DARK_STYLESHEET,
+    STATE_STYLES,
+    AppState,
+    TrackEventLog,
+    bgr_to_hex,
+    format_frame_time,
+    get_class_color,
+    resource_bar_chunk_color,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -65,12 +92,13 @@ def load_gui_config(config_path=PROJECT_ROOT / "config.yaml", model=None):
 
 
 class VideoThread(QThread):
-    """Thread for video processing"""
+    """Thread for video processing."""
 
     update_frame = pyqtSignal(np.ndarray, list)
     update_fps = pyqtSignal(float)
+    update_latency = pyqtSignal(float)
     error_occurred = pyqtSignal(str)
-    video_ended = pyqtSignal()  # New signal for video end
+    video_ended = pyqtSignal()
 
     def __init__(self, model_path=None, parent=None):
         super().__init__(parent)
@@ -89,7 +117,9 @@ class VideoThread(QThread):
                 logger.error("Failed to load model from %s", self.model_path)
             else:
                 logger.info("Loaded model from %s", self.model_path)
-        self.fps = 0
+        self.fps = 0.0
+        self.source_fps = 30.0
+        self.last_latency_ms = 0.0
         self.process_enabled = True
         # Settings written by the GUI thread and read by the worker thread.
         self._settings_lock = threading.Lock()
@@ -101,13 +131,23 @@ class VideoThread(QThread):
         self.total_frames = 0
         self.current_frame = 0
 
+    @property
+    def device_label(self) -> str:
+        """Return a short human-readable device tag (CUDA or CPU)."""
+        if self.detector is None:
+            return "CPU"
+        dev = str(getattr(self.detector, "device", "") or "").lower()
+        if "cuda" in dev or dev.isdigit() or getattr(self.detector, "use_half", False):
+            return "CUDA"
+        return "CPU"
+
     def set_source(self, source):
-        """Set video source"""
+        """Set video source."""
         self.source = source
         self.reset_tracker()
-        # Reset video state
         self.paused = False
         self.current_frame = 0
+        self.total_frames = 0
 
     def stop(self):
         """Request a stop without releasing the capture during a blocking read."""
@@ -115,15 +155,15 @@ class VideoThread(QThread):
         return self.wait(1500)
 
     def pause(self):
-        """Pause video playback"""
+        """Pause video playback."""
         self.paused = True
 
     def resume(self):
-        """Resume video playback"""
+        """Resume video playback."""
         self.paused = False
 
     def next_frame(self):
-        """Move to next frame"""
+        """Move to next frame."""
         if self.cap is not None and self.paused:
             ret, frame = self.cap.read()
             if ret:
@@ -133,7 +173,7 @@ class VideoThread(QThread):
                 self.video_ended.emit()
 
     def prev_frame(self):
-        """Move to previous frame"""
+        """Move to previous frame."""
         if self.cap is not None and self.paused and self.current_frame > 0:
             self.current_frame -= 1
             self.cap.set(cv2.CAP_PROP_POS_FRAMES, self.current_frame)
@@ -189,14 +229,14 @@ class VideoThread(QThread):
             return tracks
 
     def process_frame(self, frame):
-        """Process a single frame"""
+        """Process a single frame."""
         if frame is None:
             return
 
-        # Object detection (if enabled)
         detections = []
         if self.process_enabled:
             confidence, iou = self.get_thresholds()
+            t0 = time.perf_counter()
             try:
                 detections = self.detector.detect(frame, conf=confidence, iou=iou)
             except Exception as e:
@@ -208,12 +248,13 @@ class VideoThread(QThread):
                 logger.exception("Tracking failed")
                 self.error_occurred.emit(f"Tracking error: {str(e)}")
                 return
+            self.last_latency_ms = (time.perf_counter() - t0) * 1000.0
+            self.update_latency.emit(self.last_latency_ms)
 
-        # Update UI
         self.update_frame.emit(frame, detections)
 
     def run(self):
-        """Main video processing loop"""
+        """Main video processing loop."""
         if self.source is None or self.isInterruptionRequested():
             return
         if self.detector is None or self.detector.model is None:
@@ -236,11 +277,13 @@ class VideoThread(QThread):
             self.error_occurred.emit(f"Error: Could not open video source {self.source}")
             return
 
-        # Get total frames for video files
         if isinstance(self.source, str):
             self.total_frames = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT))
         else:
-            self.total_frames = 0  # Camera has no total frame count
+            self.total_frames = 0
+
+        reported_fps = float(self.cap.get(cv2.CAP_PROP_FPS) or 0.0)
+        self.source_fps = reported_fps if reported_fps > 0 else 30.0
 
         frames_count = 0
         start_time = cv2.getTickCount()
@@ -251,7 +294,6 @@ class VideoThread(QThread):
                 if self.isInterruptionRequested():
                     break
                 if not ret:
-                    # For files: return to the beginning
                     if isinstance(self.source, str) and os.path.isfile(self.source):
                         self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                         self.current_frame = 0
@@ -262,17 +304,16 @@ class VideoThread(QThread):
                 self.current_frame += 1
                 self.process_frame(frame)
 
-                # Calculate FPS
                 frames_count += 1
                 if frames_count >= 10:
                     end_time = cv2.getTickCount()
                     elapsed_time = (end_time - start_time) / cv2.getTickFrequency()
-                    self.fps = frames_count / elapsed_time
-                    self.update_fps.emit(self.fps)
+                    if elapsed_time > 0:
+                        self.fps = frames_count / elapsed_time
+                        self.update_fps.emit(self.fps)
                     frames_count = 0
                     start_time = cv2.getTickCount()
 
-            # Small delay to reduce CPU load
             self.msleep(15)
 
     def switch_model(self, model_name: str) -> bool:
@@ -285,7 +326,7 @@ class VideoThread(QThread):
 
 
 class MainWindow(QMainWindow):
-    """Main application window"""
+    """Main operator console window."""
 
     IDLE_MESSAGE = "Open a video file or select the camera to begin."
 
@@ -305,90 +346,533 @@ class MainWindow(QMainWindow):
         if detector is None or detector.model is None:
             raise RuntimeError(f"Could not load model: {self.config.get_model_path()}")
         self._closing = False
+        self.state = AppState.IDLE
+        self.snapshot_dir = Path.home() / "Pictures" / "diploma-mvp"
+        self.track_event_log = TrackEventLog(max_events=200)
+        self.shortcuts: dict[str, QShortcut] = {}
+
         self.video_thread.finished.connect(self.on_thread_finished)
         self.video_thread.video_ended.connect(self.on_video_ended)
         self.video_thread.update_frame.connect(self.update_frame)
         self.video_thread.update_fps.connect(self.update_fps)
+        self.video_thread.update_latency.connect(self.update_latency)
         self.video_thread.error_occurred.connect(self.show_error)
 
-        # Initialize current frame reference and class counts
         self.current_frame = None
-        self.class_counts = {}
+        self.class_counts: dict[str, int] = {}
 
-        # Setup UI
         self.setup_ui()
+        self.setup_shortcuts()
 
-        # Setup timers
         self.stats_timer = QTimer(self)
         self.stats_timer.timeout.connect(self.update_statistics)
-        self.stats_timer.start(1000)  # Update every second
+        self.stats_timer.start(1000)
 
         self.resource_timer = QTimer(self)
         self.resource_timer.timeout.connect(self.update_resources)
-        self.resource_timer.start(1000)  # Update every second
+        self.resource_timer.start(1000)
 
         self.set_playback_enabled(False)
+        self.set_state(AppState.IDLE)
+        self.update_statistics()
+
+    def _glyph_icon(self, glyph: str, color: str = "#CBD5E1") -> QIcon:
+        """Render a crisp monochrome toolbar icon without external image files."""
+        pix = QPixmap(16, 16)
+        pix.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pix)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QColor(color))
+        font = QFont("DejaVu Sans", 11)
+        font.setBold(True)
+        painter.setFont(font)
+        painter.drawText(pix.rect(), Qt.AlignmentFlag.AlignCenter, glyph)
+        painter.end()
+        return QIcon(pix)
 
     def setup_ui(self):
-        """Setup user interface"""
-        self.setWindowTitle("Aerial imagery viewer")
-        self.setMinimumSize(1000, 700)
+        """Build the dark video-dominant operator interface."""
+        self.setWindowTitle("Aerial Imagery Operator Console — YOLOv8 + SORT")
+        self.setMinimumSize(1080, 720)
+        self.setStyleSheet(DARK_STYLESHEET)
 
-        # Create central widget and layout
         self.central_widget = QWidget(self)
         self.setCentralWidget(self.central_widget)
         main_layout = QVBoxLayout(self.central_widget)
+        main_layout.setContentsMargins(8, 8, 8, 8)
+        main_layout.setSpacing(6)
 
-        # Create video display
+        # Non-blocking inline error banner (MIL-STD-1472H 5.17.10.14-17)
+        self.error_banner = QFrame(self)
+        self.error_banner.setObjectName("errorBanner")
+        banner_layout = QHBoxLayout(self.error_banner)
+        banner_layout.setContentsMargins(10, 6, 8, 6)
+        banner_layout.setSpacing(8)
+        self.error_banner_label = QLabel("")
+        self.error_banner_label.setObjectName("errorBannerText")
+        self.error_banner_label.setWordWrap(True)
+        self.error_dismiss_button = QPushButton("Dismiss")
+        self.error_dismiss_button.setFixedWidth(68)
+        self.error_dismiss_button.clicked.connect(self.dismiss_error)
+        banner_layout.addWidget(self.error_banner_label, 1)
+        banner_layout.addWidget(self.error_dismiss_button)
+        self.error_banner.setVisible(False)
+        main_layout.addWidget(self.error_banner)
+
+        # Primary video viewport (~75-80% of window area)
         self.display_label = QLabel(self.IDLE_MESSAGE)
+        self.display_label.setObjectName("videoDisplay")
         self.display_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.display_label.setStyleSheet("background-color: #17191c; color: #e5e7eb; padding: 8px;")
         self.display_label.setMinimumSize(640, 480)
-        main_layout.addWidget(self.display_label)
+        self.display_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        main_layout.addWidget(self.display_label, 1)
 
-        # FPS counter in status bar
-        self.fps_label = QLabel("FPS: 0")
-        self.statusBar().addPermanentWidget(self.fps_label)
-
-        # Create toolbar
         self.create_toolbar()
-
-        # Create settings panel
+        self.create_status_bar()
         self.create_settings_panel()
 
-        # Create statistics panel
-        self.create_stats_panel()
+    def create_toolbar(self):
+        """Create main operator toolbar with built-in icons and shortcut tooltips."""
+        self.toolbar = self.addToolBar("Playback")
+        self.toolbar.setMovable(False)
+        self.toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
 
-        # Create resource monitor panel
-        self.create_resource_monitor()
+        def action(glyph, label, handler, shortcut=None, tooltip=None):
+            button = QAction(self._glyph_icon(glyph), label, self)
+            if shortcut:
+                button.setShortcut(QKeySequence(shortcut))
+            if tooltip:
+                button.setToolTip(tooltip)
+            button.triggered.connect(handler)
+            self.toolbar.addAction(button)
+            return button
+
+        self.open_action = action(
+            "◫",
+            "Open file",
+            self.open_file,
+            shortcut="O",
+            tooltip="Open video file (O)",
+        )
+        self.camera_action = action(
+            "◉",
+            "Use camera",
+            self.use_camera,
+            shortcut="C",
+            tooltip="Open configured camera feed (C)",
+        )
+        self.toolbar.addSeparator()
+        self.play_pause_action = action(
+            "❚❚",
+            "Pause",
+            self.toggle_play_pause,
+            shortcut="Space",
+            tooltip="Play / Pause playback (Space)",
+        )
+        self.prev_frame_action = action(
+            "«",
+            "Previous frame",
+            self.prev_frame,
+            shortcut="Left",
+            tooltip="Step to previous frame when paused (Left)",
+        )
+        self.next_frame_action = action(
+            "»",
+            "Next frame",
+            self.next_frame,
+            shortcut="Right",
+            tooltip="Step to next frame when paused (Right)",
+        )
+        self.toolbar.addSeparator()
+        self.start_stop_action = action(
+            "■",
+            "Stop detection",
+            self.toggle_processing,
+            shortcut="D",
+            tooltip="Toggle object detection (D)",
+        )
+        self.screenshot_action = action(
+            "⤓",
+            "Save frame",
+            self.take_screenshot,
+            shortcut="S",
+            tooltip="Save annotated snapshot to Pictures/diploma-mvp (S)",
+        )
+        self.fullscreen_action = action(
+            "⛶",
+            "Fullscreen",
+            self.toggle_fullscreen,
+            shortcut="F",
+            tooltip="Toggle fullscreen viewport (F, Esc to exit)",
+        )
+
+    def create_status_bar(self):
+        """Create compact ISR telemetry status bar."""
+        bar = self.statusBar()
+
+        self.state_badge = QLabel(AppState.IDLE.value)
+        self.state_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        bar.addPermanentWidget(self.state_badge)
+
+        model_stem = Path(self.config.get_model_path()).stem
+        self.model_status_label = QLabel(f"{model_stem} · {self.video_thread.device_label}")
+        self.model_status_label.setObjectName("statusSegment")
+        bar.addPermanentWidget(self.model_status_label)
+
+        self.tracking_status_label = QLabel("TRACK: ON")
+        self.tracking_status_label.setObjectName("statusSegment")
+        bar.addPermanentWidget(self.tracking_status_label)
+
+        self.frame_status_label = QLabel("F 0/0 · 00:00")
+        self.frame_status_label.setObjectName("statusSegment")
+        bar.addPermanentWidget(self.frame_status_label)
+
+        self.latency_label = QLabel("LAT: -- ms")
+        self.latency_label.setObjectName("statusSegment")
+        bar.addPermanentWidget(self.latency_label)
+
+        self.fps_label = QLabel("FPS: 0.0")
+        self.fps_label.setObjectName("statusSegment")
+        bar.addPermanentWidget(self.fps_label)
+
+        self.resource_status_label = QLabel("CPU 0% · RAM 0%")
+        self.resource_status_label.setObjectName("statusSegment")
+        bar.addPermanentWidget(self.resource_status_label)
+
+    def setup_shortcuts(self):
+        """Register additional keyboard shortcuts not bound to toolbar actions."""
+        specs = [
+            ("T", lambda: self.enable_tracking.toggle()),
+            ("L", lambda: self.show_labels.toggle()),
+            ("Escape", self.handle_escape),
+        ]
+        for key, handler in specs:
+            shortcut = QShortcut(QKeySequence(key), self)
+            shortcut.activated.connect(handler)
+            self.shortcuts[key] = shortcut
+
+    def handle_escape(self):
+        """Exit fullscreen if active, otherwise dismiss an active error banner."""
+        if self.isFullScreen():
+            self.showNormal()
+        elif self.error_banner.isVisible():
+            self.dismiss_error()
+
+    def toggle_fullscreen(self):
+        """Toggle fullscreen window mode."""
+        if self.isFullScreen():
+            self.showNormal()
+        else:
+            self.showFullScreen()
+
+    def set_state(self, state: AppState, detail: str | None = None):
+        """Transition the operator console state and update the status pill."""
+        self.state = state
+        bg, border, fg = STATE_STYLES[state]
+        self.state_badge.setText(state.value)
+        self.state_badge.setStyleSheet(
+            f"background-color: {bg}; color: {fg}; border: 1px solid {border};"
+            " border-radius: 3px; padding: 1px 8px; font-weight: 700; font-size: 10px;"
+            " letter-spacing: 0.5px;"
+        )
+        if detail:
+            self.statusBar().showMessage(detail, 5000)
+
+    def create_settings_panel(self):
+        """Create a single compact right-hand operator sidebar."""
+        self.settings_dock = QDockWidget("Operator Controls", self)
+        self.settings_dock.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
+        self.settings_dock.setAllowedAreas(
+            Qt.DockWidgetArea.RightDockWidgetArea | Qt.DockWidgetArea.LeftDockWidgetArea
+        )
+        self.settings_dock.setFixedWidth(310)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        settings_container = QWidget()
+        settings_container.setObjectName("sidebarContainer")
+        settings_layout = QVBoxLayout(settings_container)
+        settings_layout.setContentsMargins(8, 4, 8, 8)
+        settings_layout.setSpacing(4)
+
+        # 1. Detection group
+        detection_group = QGroupBox("DETECTION")
+        detection_layout = QGridLayout()
+        detection_layout.setHorizontalSpacing(8)
+        detection_layout.setVerticalSpacing(6)
+
+        detection_layout.addWidget(QLabel("Conf"), 0, 0)
+        self.confidence_slider = QSlider(Qt.Orientation.Horizontal)
+        self.confidence_slider.setRange(1, 99)
+        self.confidence_slider.setValue(round(self.config.get_confidence_threshold() * 100))
+        self.confidence_slider.setToolTip("Minimum detection confidence threshold")
+        detection_layout.addWidget(self.confidence_slider, 0, 1)
+        self.confidence_value = QLabel(f"{self.confidence_slider.value() / 100:.2f}")
+        self.confidence_value.setObjectName("monoValue")
+        self.confidence_value.setMinimumWidth(34)
+        self.confidence_value.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
+        detection_layout.addWidget(self.confidence_value, 0, 2)
+        self.confidence_slider.valueChanged.connect(self.on_confidence_changed)
+
+        detection_layout.addWidget(QLabel("IoU"), 1, 0)
+        self.iou_slider = QSlider(Qt.Orientation.Horizontal)
+        self.iou_slider.setRange(1, 99)
+        self.iou_slider.setValue(round(self.config.get_iou_threshold() * 100))
+        self.iou_slider.setToolTip("Non-maximum suppression IoU threshold")
+        detection_layout.addWidget(self.iou_slider, 1, 1)
+        self.iou_value = QLabel(f"{self.iou_slider.value() / 100:.2f}")
+        self.iou_value.setObjectName("monoValue")
+        self.iou_value.setMinimumWidth(34)
+        self.iou_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        detection_layout.addWidget(self.iou_value, 1, 2)
+        self.iou_slider.valueChanged.connect(self.on_iou_changed)
+
+        detection_layout.addWidget(QLabel("Model"), 2, 0)
+        self.model_combo = QComboBox()
+        model_path = Path(self.config.get_model_path())
+        available_models = YOLOv8Detector.get_available_models(model_path.parent)
+        if not available_models:
+            self.model_combo.addItem("No models found")
+            self.model_combo.setEnabled(False)
+        else:
+            self.model_combo.addItems(available_models)
+            self.model_combo.setCurrentText(model_path.stem)
+        self.model_combo.currentTextChanged.connect(self.on_model_changed)
+        detection_layout.addWidget(self.model_combo, 2, 1, 1, 2)
+
+        detection_group.setLayout(detection_layout)
+        settings_layout.addWidget(detection_group)
+
+        # 2. Classes & live legend group
+        display = self.config.get_visualization_config()
+        self.class_colors = {name: tuple(color) for name, color in display["colors"].items()}
+
+        self.display_group = QGroupBox("CLASSES / LEGEND")
+        self.display_layout = QVBoxLayout()
+        self.display_layout.setSpacing(6)
+
+        self.class_grid = QGridLayout()
+        self.class_grid.setHorizontalSpacing(8)
+        self.class_grid.setVerticalSpacing(4)
+        self.display_layout.addLayout(self.class_grid)
+
+        self.class_checkboxes: dict[str, QCheckBox] = {}
+        self._class_swatches: list[QWidget] = []
+
+        self.stats_table = QTableWidget(0, 3)
+        self.stats_table.setHorizontalHeaderLabels(["Class", "Now", "Tracks"])
+        self.stats_table.verticalHeader().setVisible(False)
+        self.stats_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.stats_table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.stats_table.setAlternatingRowColors(True)
+        self.stats_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.stats_table.horizontalHeader().setSectionResizeMode(
+            1, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.stats_table.horizontalHeader().setSectionResizeMode(
+            2, QHeaderView.ResizeMode.ResizeToContents
+        )
+        self.stats_table.setFixedHeight(112)
+        self.display_layout.addWidget(self.stats_table)
+
+        self.display_group.setLayout(self.display_layout)
+        settings_layout.addWidget(self.display_group)
+        self.update_class_checkboxes()
+
+        # 3. Overlay options group
+        overlay_group = QGroupBox("OVERLAY")
+        overlay_layout = QGridLayout()
+        overlay_layout.setHorizontalSpacing(8)
+        overlay_layout.setVerticalSpacing(4)
+
+        self.show_labels = QCheckBox("Labels (L)")
+        self.show_labels.setChecked(True)
+        self.show_labels.setToolTip("Show class and track ID label chips on boxes (L)")
+        overlay_layout.addWidget(self.show_labels, 0, 0)
+
+        self.show_confidence = QCheckBox("Confidence")
+        self.show_confidence.setChecked(display["show_confidence"])
+        self.show_confidence.setToolTip("Include detection confidence score in label chips")
+        overlay_layout.addWidget(self.show_confidence, 0, 1)
+
+        self.enable_tracking = QCheckBox("Tracking (T)")
+        self.enable_tracking.setChecked(True)
+        self.enable_tracking.setToolTip("Enable SORT multi-object tracking (T)")
+        self.enable_tracking.toggled.connect(self.on_tracking_toggled)
+        overlay_layout.addWidget(self.enable_tracking, 1, 0)
+
+        self.show_trajectory = QCheckBox("Trajectories")
+        self.show_trajectory.setChecked(display["show_trajectory"])
+        self.show_trajectory.setToolTip("Draw recent motion trails for tracked objects")
+        overlay_layout.addWidget(self.show_trajectory, 1, 1)
+
+        overlay_group.setLayout(overlay_layout)
+        settings_layout.addWidget(overlay_group)
+
+        # 4. Event log group (timestamped first-seen per track)
+        log_group = QGroupBox("EVENT LOG")
+        log_layout = QVBoxLayout()
+        log_layout.setSpacing(4)
+
+        log_header = QHBoxLayout()
+        log_hint = QLabel("First-seen tracks")
+        log_hint.setStyleSheet("color: #9BA7B4; font-size: 10px;")
+        self.clear_log_button = QPushButton("Clear")
+        self.clear_log_button.setFixedWidth(50)
+        self.clear_log_button.clicked.connect(self.clear_event_log)
+        log_header.addWidget(log_hint)
+        log_header.addStretch()
+        log_header.addWidget(self.clear_log_button)
+        log_layout.addLayout(log_header)
+
+        self.event_log_list = QListWidget()
+        self.event_log_list.setObjectName("eventLog")
+        self.event_log_list.setFixedHeight(86)
+        log_layout.addWidget(self.event_log_list)
+
+        log_group.setLayout(log_layout)
+        settings_layout.addWidget(log_group)
+
+        # 5. Compact system resources group (ISA-101 grey-normal bars)
+        res_group = QGroupBox("SYSTEM RESOURCES")
+        res_layout = QGridLayout()
+        res_layout.setHorizontalSpacing(8)
+        res_layout.setVerticalSpacing(5)
+
+        self.cpu_label = QLabel("CPU: 0%")
+        self.cpu_label.setObjectName("monoValue")
+        self.cpu_bar = QProgressBar()
+        self.cpu_bar.setRange(0, 100)
+        self.cpu_bar.setValue(0)
+        res_layout.addWidget(self.cpu_label, 0, 0)
+        res_layout.addWidget(self.cpu_bar, 0, 1)
+
+        self.ram_label = QLabel("RAM: 0%")
+        self.ram_label.setObjectName("monoValue")
+        self.ram_bar = QProgressBar()
+        self.ram_bar.setRange(0, 100)
+        self.ram_bar.setValue(0)
+        res_layout.addWidget(self.ram_label, 1, 0)
+        res_layout.addWidget(self.ram_bar, 1, 1)
+
+        if self.system_monitor.gpu_available:
+            self.gpu_label = QLabel("GPU: 0%")
+            self.gpu_label.setObjectName("monoValue")
+            self.gpu_bar = QProgressBar()
+            self.gpu_bar.setRange(0, 100)
+            self.gpu_bar.setValue(0)
+            res_layout.addWidget(self.gpu_label, 2, 0)
+            res_layout.addWidget(self.gpu_bar, 2, 1)
+
+            self.gpu_mem_label = QLabel("VRAM: 0%")
+            self.gpu_mem_label.setObjectName("monoValue")
+            self.gpu_mem_bar = QProgressBar()
+            self.gpu_mem_bar.setRange(0, 100)
+            self.gpu_mem_bar.setValue(0)
+            res_layout.addWidget(self.gpu_mem_label, 3, 0)
+            res_layout.addWidget(self.gpu_mem_bar, 3, 1)
+        else:
+            self.gpu_label = QLabel("GPU: N/A (CPU mode)")
+            self.gpu_label.setStyleSheet("color: #7D8998; font-size: 10px;")
+            res_layout.addWidget(self.gpu_label, 2, 0, 1, 2)
+
+        res_group.setLayout(res_layout)
+        settings_layout.addWidget(res_group)
+
+        settings_layout.addStretch()
+        scroll.setWidget(settings_container)
+        self.settings_dock.setWidget(scroll)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.settings_dock)
+
+    def _draw_trajectory(self, frame: np.ndarray, points: list[tuple[int, int]], color):
+        """Draw a contrast-haloed tapered trail while keeping the origin in class colour."""
+        total = len(points) - 1
+        if total <= 0:
+            return
+        # Dark halo underneath for legibility on bright roads/roofs
+        for start, end in zip(points, points[1:], strict=False):
+            cv2.line(frame, start, end, (15, 18, 24), 3, lineType=cv2.LINE_AA)
+        # Tapered core in class color (1px oldest -> 2px newest)
+        for idx, (start, end) in enumerate(zip(points, points[1:], strict=False)):
+            thickness = 2 if idx >= total // 2 else 1
+            cv2.line(frame, start, end, color, thickness, lineType=cv2.LINE_AA)
+        # Preserve exact class color at trail origin point
+        ox, oy = points[0]
+        if 0 <= oy < frame.shape[0] and 0 <= ox < frame.shape[1]:
+            frame[oy, ox] = color
+
+    def _draw_label_chip(
+        self, frame: np.ndarray, x1: int, y1: int, label: str, color: tuple[int, int, int]
+    ):
+        """Draw a high-contrast dark label chip with a class-colored left accent stripe."""
+        font = cv2.FONT_HERSHEY_SIMPLEX
+        font_scale = 0.48
+        thickness = 1
+        (tw, th), baseline = cv2.getTextSize(label, font, font_scale, thickness)
+        pad_x = 5
+        pad_y = 4
+        accent_w = 3
+        chip_w = accent_w + pad_x + tw + pad_x
+        chip_h = th + baseline + pad_y * 2
+
+        h, w = frame.shape[:2]
+        cx1 = max(0, min(x1, max(0, w - chip_w)))
+        cy2 = y1 - 2
+        cy1 = cy2 - chip_h
+        if cy1 < 0:
+            cy1 = max(0, y1 + 2)
+            cy2 = min(h, cy1 + chip_h)
+
+        # Dark slate chip background (#10141A in BGR)
+        cv2.rectangle(
+            frame, (cx1, cy1), (min(w - 1, cx1 + chip_w), min(h - 1, cy2)), (26, 20, 16), -1
+        )
+        # Class-colored left accent bar
+        cv2.rectangle(frame, (cx1, cy1), (min(w - 1, cx1 + accent_w), min(h - 1, cy2)), color, -1)
+        text_x = cx1 + accent_w + pad_x
+        text_y = min(h - 2, cy2 - pad_y - baseline + 2)
+        cv2.putText(
+            frame,
+            label,
+            (text_x, text_y),
+            font,
+            font_scale,
+            (240, 244, 248),
+            thickness,
+            cv2.LINE_AA,
+        )
 
     def update_frame(self, frame, detections):
-        """Update displayed frame with detections"""
+        """Update displayed frame with high-contrast detections and tracks."""
         if frame is None:
             return
 
-        # Store current frame and update class counts
         self.current_frame = frame.copy()
         self.screenshot_action.setEnabled(True)
 
-        # Reset class counts
         self.class_counts = {}
         for cls_name in self.class_checkboxes:
             self.class_counts[cls_name] = 0
 
-        # Draw detections on frame
+        class_colors = (
+            self.class_colors if isinstance(getattr(self, "class_colors", None), dict) else {}
+        )
+        show_labels_widget = getattr(self, "show_labels", None)
+        show_labels = show_labels_widget.isChecked() if show_labels_widget is not None else True
+
+        enabled_detections = []
         for det in detections:
-            # Check if this class is enabled
             cls_name = det["class_name"]
             if cls_name in self.class_checkboxes and self.class_checkboxes[cls_name].isChecked():
-                # Update count
                 self.class_counts[cls_name] = self.class_counts.get(cls_name, 0) + 1
 
-                # Get bounding box - handle different possible formats
                 bbox = det["bbox"]
                 logger.debug("Detection: class=%s, bbox=%s", cls_name, bbox)
 
-                # Handle different bbox formats
                 if (
                     isinstance(bbox, tuple)
                     and len(bbox) == 4
@@ -402,36 +886,64 @@ class MainWindow(QMainWindow):
                     )
                     continue
 
+                enabled_detections.append(det)
                 confidence = det.get("confidence")
-
-                color = self.class_colors.get(cls_name, (255, 255, 255))
+                color = get_class_color(cls_name, class_colors)
 
                 trajectory = det.get("trajectory") or []
                 if self.show_trajectory.isChecked() and len(trajectory) > 1:
                     points = [(int(px), int(py)) for px, py in trajectory]
-                    for start, end in zip(points, points[1:], strict=False):
-                        cv2.line(frame, start, end, color, 2)
+                    self._draw_trajectory(frame, points, color)
 
-                # Convert coordinates to integers
-                x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
-                cv2.rectangle(frame, (x1, y1), (x2, y2), color, 2)
+                ix1, iy1, ix2, iy2 = int(x1), int(y1), int(x2), int(y2)
+                # Subtle dark outer contrast halo + crisp 2px class box
+                cv2.rectangle(
+                    frame,
+                    (max(0, ix1 - 1), max(0, iy1 - 1)),
+                    (min(frame.shape[1] - 1, ix2 + 1), min(frame.shape[0] - 1, iy2 + 1)),
+                    (15, 18, 24),
+                    1,
+                )
+                cv2.rectangle(frame, (ix1, iy1), (ix2, iy2), color, 2)
 
-                # Add label with class name and confidence
-                label = cls_name
-                if "id" in det:
-                    label += f" #{det['id']}"
-                if self.show_confidence.isChecked() and confidence is not None:
-                    label += f": {confidence:.2f}"
+                if show_labels:
+                    label = cls_name
+                    if "id" in det:
+                        label += f" #{det['id']}"
+                    if self.show_confidence.isChecked() and confidence is not None:
+                        label += f" {confidence:.2f}"
+                    self._draw_label_chip(frame, ix1, iy1, label, color)
 
-                cv2.putText(frame, label, (x1, y1 - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2)
+        # Keep annotated frame for snapshots
+        self.current_frame = frame.copy()
 
-        # Convert OpenCV frame (BGR) to QImage (RGB)
+        # Record first-seen track events & update telemetry when running on a real MainWindow
+        event_log = getattr(self, "track_event_log", None)
+        if isinstance(event_log, TrackEventLog):
+            frame_idx = getattr(self.video_thread, "current_frame", 0)
+            new_events = event_log.record(enabled_detections, frame_index=frame_idx)
+            if new_events and hasattr(self, "event_log_list"):
+                for event in new_events:
+                    self.event_log_list.addItem(event.format_line())
+                while self.event_log_list.count() > event_log.max_events:
+                    self.event_log_list.takeItem(0)
+                self.event_log_list.scrollToBottom()
+
+            if self.state == AppState.LOADING:
+                self.set_state(AppState.RUNNING)
+            total = getattr(self.video_thread, "total_frames", 0)
+            src_fps = getattr(self.video_thread, "source_fps", 30.0)
+            elapsed = format_frame_time(frame_idx, src_fps)
+            if total > 0:
+                self.frame_status_label.setText(f"F {frame_idx}/{total} · {elapsed}")
+            else:
+                self.frame_status_label.setText(f"F {frame_idx} · {elapsed}")
+
         rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         h, w, ch = rgb_frame.shape
         bytes_per_line = ch * w
         q_img = QImage(rgb_frame.data, w, h, bytes_per_line, QImage.Format.Format_RGB888)
 
-        # Display the QImage in the label
         pixmap = QPixmap.fromImage(q_img)
         scaled_pixmap = pixmap.scaled(
             self.display_label.size(),
@@ -439,122 +951,6 @@ class MainWindow(QMainWindow):
             Qt.TransformationMode.SmoothTransformation,
         )
         self.display_label.setPixmap(scaled_pixmap)
-
-    def create_toolbar(self):
-        """Create main toolbar"""
-        self.toolbar = self.addToolBar("Playback")
-        self.toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-
-        def action(icon, label, handler):
-            button = QAction(QIcon.fromTheme(icon), label, self)
-            button.triggered.connect(handler)
-            self.toolbar.addAction(button)
-            return button
-
-        self.open_action = action("document-open", "Open file", self.open_file)
-        self.camera_action = action("camera-video", "Use camera", self.use_camera)
-        self.toolbar.addSeparator()
-        self.play_pause_action = action("media-playback-pause", "Pause", self.toggle_play_pause)
-        self.prev_frame_action = action("media-skip-backward", "Previous frame", self.prev_frame)
-        self.next_frame_action = action("media-skip-forward", "Next frame", self.next_frame)
-        self.toolbar.addSeparator()
-        self.start_stop_action = action(
-            "media-playback-pause", "Stop detection", self.toggle_processing
-        )
-        self.screenshot_action = action("camera-photo", "Save frame", self.take_screenshot)
-
-    def create_settings_panel(self):
-        """Create settings sidebar"""
-        # Create dock widget for settings panel
-        self.settings_dock = QDockWidget("Settings", self)
-        self.settings_dock.setAllowedAreas(
-            Qt.DockWidgetArea.RightDockWidgetArea | Qt.DockWidgetArea.LeftDockWidgetArea
-        )
-
-        # Container for settings
-        settings_container = QWidget()
-        settings_layout = QVBoxLayout(settings_container)
-
-        # Detection settings group
-        detection_group = QGroupBox("Detection")
-        detection_layout = QGridLayout()
-
-        # Confidence threshold
-        detection_layout.addWidget(QLabel("Confidence"), 0, 0)
-        self.confidence_slider = QSlider(Qt.Orientation.Horizontal)
-        self.confidence_slider.setRange(1, 99)
-        self.confidence_slider.setValue(round(self.config.get_confidence_threshold() * 100))
-        detection_layout.addWidget(self.confidence_slider, 0, 1)
-        self.confidence_value = QLabel(f"{self.confidence_slider.value() / 100:.2f}")
-        detection_layout.addWidget(self.confidence_value, 0, 2)
-        self.confidence_slider.valueChanged.connect(self.on_confidence_changed)
-
-        # IoU threshold
-        detection_layout.addWidget(QLabel("IoU"), 1, 0)
-        self.iou_slider = QSlider(Qt.Orientation.Horizontal)
-        self.iou_slider.setRange(1, 99)
-        self.iou_slider.setValue(round(self.config.get_iou_threshold() * 100))
-        detection_layout.addWidget(self.iou_slider, 1, 1)
-        self.iou_value = QLabel(f"{self.iou_slider.value() / 100:.2f}")
-        detection_layout.addWidget(self.iou_value, 1, 2)
-        self.iou_slider.valueChanged.connect(self.on_iou_changed)
-
-        # Model selection
-        detection_layout.addWidget(QLabel("Model"), 2, 0)
-        self.model_combo = QComboBox()
-
-        # Get available models
-        model_path = Path(self.config.get_model_path())
-        available_models = YOLOv8Detector.get_available_models(model_path.parent)
-        if not available_models:
-            self.model_combo.addItem("No models found")
-            self.model_combo.setEnabled(False)
-        else:
-            self.model_combo.addItems(available_models)
-            self.model_combo.setCurrentText(model_path.stem)
-
-        self.model_combo.currentTextChanged.connect(self.on_model_changed)
-        detection_layout.addWidget(self.model_combo, 2, 1, 1, 2)
-
-        # Set layout for detection settings group
-        detection_group.setLayout(detection_layout)
-        settings_layout.addWidget(detection_group)
-
-        # Display settings group
-        self.display_group = QGroupBox("Display")
-        self.display_layout = QVBoxLayout()
-
-        self.class_checkboxes = {}
-        self.update_class_checkboxes()
-
-        # Display options
-        self.show_confidence = QCheckBox("Show confidence")
-        display = self.config.get_visualization_config()
-        self.class_colors = {name: tuple(color) for name, color in display["colors"].items()}
-        self.show_confidence.setChecked(display["show_confidence"])
-        self.display_layout.addWidget(self.show_confidence)
-
-        self.enable_tracking = QCheckBox("Enable tracking")
-        self.enable_tracking.setChecked(True)
-        self.display_layout.addWidget(self.enable_tracking)
-        self.enable_tracking.toggled.connect(self.on_tracking_toggled)
-
-        self.show_trajectory = QCheckBox("Show trajectories")
-        self.show_trajectory.setChecked(display["show_trajectory"])
-        self.display_layout.addWidget(self.show_trajectory)
-
-        # Set layout for display settings group
-        self.display_group.setLayout(self.display_layout)
-        settings_layout.addWidget(self.display_group)
-
-        # Add spacer so widgets don't stretch
-        settings_layout.addStretch()
-
-        # Set settings widget in dock
-        self.settings_dock.setWidget(settings_container)
-
-        # Add dock to main window
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.settings_dock)
 
     def on_confidence_changed(self, value: int):
         """Apply the confidence slider to the detector."""
@@ -572,206 +968,146 @@ class MainWindow(QMainWindow):
         """Switch persistent track IDs on or off."""
         self.video_thread.set_tracking_enabled(enabled)
         self.show_trajectory.setEnabled(enabled)
+        self.tracking_status_label.setText("TRACK: ON" if enabled else "TRACK: OFF")
+        if not enabled:
+            self.track_event_log.clear()
+            self.event_log_list.clear()
 
     def on_model_changed(self, model_name: str):
         """Show the active model even if loading the new selection failed."""
         previous = Path(self.config.get_model_path())
+        self.set_state(AppState.LOADING, f"Loading model {model_name}…")
         if not self.video_thread.switch_model(model_name):
             with QSignalBlocker(self.model_combo):
                 self.model_combo.setCurrentText(previous.stem)
             return
         self.config.set_model_path(self.video_thread.detector.model_path)
+        self.track_event_log.clear()
+        self.event_log_list.clear()
         self.update_class_checkboxes()
-        self.statusBar().showMessage(f"Switched to model: {model_name}")
+        self.update_statistics()
+        self.model_status_label.setText(f"{model_name} · {self.video_thread.device_label}")
+        if self.video_thread.isRunning():
+            self.set_state(
+                AppState.PAUSED if self.video_thread.paused else AppState.RUNNING,
+                f"Switched to model: {model_name}",
+            )
+        else:
+            self.set_state(AppState.IDLE, f"Switched to model: {model_name}")
 
     def update_class_checkboxes(self):
-        """Keep the class list above the other display options."""
-        for checkbox in self.class_checkboxes.values():
-            self.display_layout.removeWidget(checkbox)
-            checkbox.deleteLater()
+        """Rebuild color-coded class filter checkboxes in a compact 2-column grid."""
+        for widget in self._class_swatches:
+            self.class_grid.removeWidget(widget)
+            widget.deleteLater()
+        self._class_swatches.clear()
         self.class_checkboxes.clear()
 
         for index, name in enumerate(self.video_thread.detector.classes.values()):
+            cell = QWidget()
+            cell_layout = QHBoxLayout(cell)
+            cell_layout.setContentsMargins(0, 0, 0, 0)
+            cell_layout.setSpacing(5)
+
+            hex_color = bgr_to_hex(get_class_color(name, self.class_colors))
+            swatch = QLabel()
+            swatch.setFixedSize(10, 10)
+            swatch.setStyleSheet(
+                f"background-color: {hex_color}; border-radius: 2px; border: 1px solid #0F1115;"
+            )
             checkbox = QCheckBox(name)
             checkbox.setChecked(True)
-            self.display_layout.insertWidget(index, checkbox)
+            cell_layout.addWidget(swatch)
+            cell_layout.addWidget(checkbox, 1)
+
+            row, col = divmod(index, 2)
+            self.class_grid.addWidget(cell, row, col)
+            self._class_swatches.append(cell)
             self.class_checkboxes[name] = checkbox
 
-    def create_stats_panel(self):
-        """Create statistics panel"""
-        # Create dock widget for statistics
-        self.stats_dock = QDockWidget("Statistics", self)
-        self.stats_dock.setAllowedAreas(
-            Qt.DockWidgetArea.RightDockWidgetArea
-            | Qt.DockWidgetArea.LeftDockWidgetArea
-            | Qt.DockWidgetArea.BottomDockWidgetArea
+    def clear_event_log(self):
+        """Clear the track event log list and unique-track history."""
+        self.track_event_log.clear()
+        self.event_log_list.clear()
+        self.update_statistics()
+
+    def _apply_bar_color(self, bar: QProgressBar, percent: float):
+        chunk = resource_bar_chunk_color(percent)
+        bar.setStyleSheet(
+            f"QProgressBar::chunk {{ background-color: {chunk}; border-radius: 2px; }}"
         )
-
-        # Container for statistics
-        stats_container = QWidget()
-        stats_layout = QVBoxLayout(stats_container)
-
-        # Statistics table for detected objects
-        self.stats_table = QTableWidget(0, 2)
-        self.stats_table.setHorizontalHeaderLabels(["Class", "Count"])
-        self.stats_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.stats_table.horizontalHeader().setSectionResizeMode(
-            1, QHeaderView.ResizeMode.ResizeToContents
-        )
-        stats_layout.addWidget(self.stats_table)
-
-        # Set statistics widget in dock
-        self.stats_dock.setWidget(stats_container)
-
-        # Add dock to main window
-        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.stats_dock)
-
-    def create_resource_monitor(self):
-        """Create system resource monitoring panel"""
-        # Create dock widget for resource monitor
-        self.monitor_dock = QDockWidget("System resources", self)
-        self.monitor_dock.setAllowedAreas(
-            Qt.DockWidgetArea.TopDockWidgetArea | Qt.DockWidgetArea.BottomDockWidgetArea
-        )
-
-        # Container for resource monitors
-        monitor_container = QWidget()
-        monitor_layout = QVBoxLayout(monitor_container)
-
-        # Create progress bars for each resource
-        resource_layout = QHBoxLayout()
-
-        # CPU Monitor
-        cpu_layout = QVBoxLayout()
-        self.cpu_label = QLabel("CPU: 0%")
-        self.cpu_bar = QProgressBar()
-        self.cpu_bar.setRange(0, 100)
-        self.cpu_bar.setValue(0)
-        cpu_layout.addWidget(self.cpu_label)
-        cpu_layout.addWidget(self.cpu_bar)
-        resource_layout.addLayout(cpu_layout)
-
-        # RAM Monitor
-        ram_layout = QVBoxLayout()
-        self.ram_label = QLabel("RAM: 0%")
-        self.ram_bar = QProgressBar()
-        self.ram_bar.setRange(0, 100)
-        self.ram_bar.setValue(0)
-        ram_layout.addWidget(self.ram_label)
-        ram_layout.addWidget(self.ram_bar)
-        resource_layout.addLayout(ram_layout)
-
-        # GPU Monitor (if available)
-        if self.system_monitor.gpu_available:
-            gpu_layout = QVBoxLayout()
-            self.gpu_label = QLabel("GPU: 0%")
-            self.gpu_bar = QProgressBar()
-            self.gpu_bar.setRange(0, 100)
-            self.gpu_bar.setValue(0)
-            gpu_layout.addWidget(self.gpu_label)
-            gpu_layout.addWidget(self.gpu_bar)
-            resource_layout.addLayout(gpu_layout)
-
-            # GPU Memory Monitor
-            gpu_mem_layout = QVBoxLayout()
-            self.gpu_mem_label = QLabel("GPU RAM: 0%")
-            self.gpu_mem_bar = QProgressBar()
-            self.gpu_mem_bar.setRange(0, 100)
-            self.gpu_mem_bar.setValue(0)
-            gpu_mem_layout.addWidget(self.gpu_mem_label)
-            gpu_mem_layout.addWidget(self.gpu_mem_bar)
-            resource_layout.addLayout(gpu_mem_layout)
-        else:
-            # If GPU is not available, display a message
-            self.gpu_label = QLabel("GPU monitoring unavailable")
-            resource_layout.addWidget(self.gpu_label)
-
-        monitor_layout.addLayout(resource_layout)
-
-        # Set resource widget in dock
-        self.monitor_dock.setWidget(monitor_container)
-
-        # Add dock to main window
-        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.monitor_dock)
 
     def update_resources(self):
-        """Update resource monitors"""
+        """Update ISA-101 resource monitors and status bar summary."""
         metrics = self.system_monitor.get_all_metrics()
 
-        # Update CPU
-        cpu_usage = metrics["cpu"]
-        self.cpu_label.setText(f"CPU: {cpu_usage:.1f}%")
+        cpu_usage = float(metrics.get("cpu", 0.0))
+        self.cpu_label.setText(f"CPU: {cpu_usage:.0f}%")
         self.cpu_bar.setValue(int(cpu_usage))
+        self._apply_bar_color(self.cpu_bar, cpu_usage)
 
-        # Set color based on usage
-        if cpu_usage < 50:
-            self.cpu_bar.setStyleSheet("QProgressBar::chunk { background-color: green; }")
-        elif cpu_usage < 80:
-            self.cpu_bar.setStyleSheet("QProgressBar::chunk { background-color: orange; }")
-        else:
-            self.cpu_bar.setStyleSheet("QProgressBar::chunk { background-color: red; }")
-
-        # Update RAM
-        ram_usage = metrics["ram"]
-        self.ram_label.setText(f"RAM: {ram_usage:.1f}%")
+        ram_usage = float(metrics.get("ram", 0.0))
+        self.ram_label.setText(f"RAM: {ram_usage:.0f}%")
         self.ram_bar.setValue(int(ram_usage))
+        self._apply_bar_color(self.ram_bar, ram_usage)
 
-        # Set color based on usage
-        if ram_usage < 50:
-            self.ram_bar.setStyleSheet("QProgressBar::chunk { background-color: green; }")
-        elif ram_usage < 80:
-            self.ram_bar.setStyleSheet("QProgressBar::chunk { background-color: orange; }")
-        else:
-            self.ram_bar.setStyleSheet("QProgressBar::chunk { background-color: red; }")
-
-        # Update GPU if available
         if self.system_monitor.gpu_available:
-            gpu_usage = metrics["gpu"]
-            self.gpu_label.setText(f"GPU: {gpu_usage:.1f}%")
+            gpu_usage = float(metrics.get("gpu", 0.0))
+            self.gpu_label.setText(f"GPU: {gpu_usage:.0f}%")
             self.gpu_bar.setValue(int(gpu_usage))
+            self._apply_bar_color(self.gpu_bar, gpu_usage)
 
-            # Set color based on usage
-            if gpu_usage < 50:
-                self.gpu_bar.setStyleSheet("QProgressBar::chunk { background-color: green; }")
-            elif gpu_usage < 80:
-                self.gpu_bar.setStyleSheet("QProgressBar::chunk { background-color: orange; }")
-            else:
-                self.gpu_bar.setStyleSheet("QProgressBar::chunk { background-color: red; }")
-
-            gpu_mem = metrics["gpu_memory"]
-            self.gpu_mem_label.setText(f"GPU RAM: {gpu_mem:.1f}%")
+            gpu_mem = float(metrics.get("gpu_memory", 0.0))
+            self.gpu_mem_label.setText(f"VRAM: {gpu_mem:.0f}%")
             self.gpu_mem_bar.setValue(int(gpu_mem))
+            self._apply_bar_color(self.gpu_mem_bar, gpu_mem)
 
-            # Set color based on usage
-            if gpu_mem < 50:
-                self.gpu_mem_bar.setStyleSheet("QProgressBar::chunk { background-color: green; }")
-            elif gpu_mem < 80:
-                self.gpu_mem_bar.setStyleSheet("QProgressBar::chunk { background-color: orange; }")
-            else:
-                self.gpu_mem_bar.setStyleSheet("QProgressBar::chunk { background-color: red; }")
+            self.resource_status_label.setText(
+                f"CPU {cpu_usage:.0f}% · RAM {ram_usage:.0f}% · GPU {gpu_usage:.0f}%"
+            )
+        else:
+            self.resource_status_label.setText(f"CPU {cpu_usage:.0f}% · RAM {ram_usage:.0f}%")
 
-    def update_fps(self, fps):
-        """Update FPS display"""
+    def update_fps(self, fps: float):
+        """Update FPS readout in status bar."""
         self.fps_label.setText(f"FPS: {fps:.1f}")
 
-    def update_statistics(self):
-        """Update statistics display"""
-        # Clear table
-        self.stats_table.setRowCount(0)
+    def update_latency(self, latency_ms: float):
+        """Update per-frame inference+tracking latency readout."""
+        self.latency_label.setText(f"LAT: {latency_ms:.0f} ms")
 
-        # Add rows for each class
-        for cls, count in self.class_counts.items():
-            row = self.stats_table.rowCount()
-            self.stats_table.insertRow(row)
-            self.stats_table.setItem(row, 0, QTableWidgetItem(cls))
-            self.stats_table.setItem(row, 1, QTableWidgetItem(str(count)))
+    def update_statistics(self):
+        """Refresh the live per-class count and unique-track legend table."""
+        unique = self.track_event_log.unique_counts()
+        classes = list(self.class_checkboxes.keys())
+        self.stats_table.setRowCount(len(classes))
+
+        for row, cls_name in enumerate(classes):
+            self.stats_table.setRowHeight(row, 22)
+            now_count = self.class_counts.get(cls_name, 0)
+            track_count = unique.get(cls_name, 0)
+
+            cls_item = QTableWidgetItem(cls_name)
+            hex_color = bgr_to_hex(get_class_color(cls_name, self.class_colors))
+            cls_item.setForeground(QColor(hex_color))
+
+            now_item = QTableWidgetItem(str(now_count))
+            now_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+
+            tracks_item = QTableWidgetItem(str(track_count))
+            tracks_item.setTextAlignment(
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+            )
+
+            self.stats_table.setItem(row, 0, cls_item)
+            self.stats_table.setItem(row, 1, now_item)
+            self.stats_table.setItem(row, 2, tracks_item)
 
     def open_file(self):
-        """Open video file"""
+        """Open video file."""
         file_path, _ = QFileDialog.getOpenFileName(
             self, "Open a video file", "", "Video files (*.mp4 *.avi *.mov *.mkv);;All files (*)"
         )
-
         if file_path:
             self.start_video(file_path)
 
@@ -779,7 +1115,7 @@ class MainWindow(QMainWindow):
         """Open the configured camera only after an explicit selection."""
         self.start_video(self.config.get_video_config()["source"])
 
-    def set_playback_enabled(self, enabled):
+    def set_playback_enabled(self, enabled: bool):
         """Keep playback controls inactive until a source has been selected."""
         self.play_pause_action.setEnabled(enabled)
         self.prev_frame_action.setEnabled(enabled)
@@ -792,16 +1128,21 @@ class MainWindow(QMainWindow):
         if not self.video_thread.stop():
             self.statusBar().showMessage("Still closing the previous source. Please try again.")
             return
+        self.dismiss_error()
         self.current_frame = None
         self.class_counts.clear()
+        self.track_event_log.clear()
+        self.event_log_list.clear()
         self.display_label.setText("Opening video…")
-        self.update_fps(0)
+        self.update_fps(0.0)
+        self.latency_label.setText("LAT: -- ms")
+        self.frame_status_label.setText("F 0/0 · 00:00")
         self.video_thread.set_source(source)
         self.play_pause_action.setText("Pause")
-        self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-pause"))
+        self.play_pause_action.setIcon(self._glyph_icon("❚❚"))
         self.set_playback_enabled(True)
+        self.set_state(AppState.LOADING, f"Source: {source}")
         self.video_thread.start()
-        self.statusBar().showMessage(f"Source: {source}")
 
     def on_thread_finished(self):
         """An earlier source can finish just before another one starts."""
@@ -811,46 +1152,58 @@ class MainWindow(QMainWindow):
             self.close()
             return
         self.set_playback_enabled(False)
-        self.update_fps(0)
-        self.statusBar().clearMessage()
+        self.update_fps(0.0)
+        self.latency_label.setText("LAT: -- ms")
+        if self.state != AppState.ERROR:
+            self.set_state(AppState.IDLE)
+            self.statusBar().clearMessage()
         if self.current_frame is None:
             self.display_label.setText(self.IDLE_MESSAGE)
 
     def toggle_processing(self):
-        """Toggle object detection processing"""
+        """Toggle object detection processing."""
         self.video_thread.process_enabled = not self.video_thread.process_enabled
-
-        play_icon = QIcon.fromTheme("media-playback-start")
-        pause_icon = QIcon.fromTheme("media-playback-pause")
-
         if self.video_thread.process_enabled:
-            self.statusBar().showMessage("Detection enabled")
-            self.start_stop_action.setIcon(pause_icon)
+            self.statusBar().showMessage("Detection enabled", 3000)
+            self.start_stop_action.setIcon(self._glyph_icon("■"))
             self.start_stop_action.setText("Stop detection")
         else:
-            self.statusBar().showMessage("Detection disabled")
-            self.start_stop_action.setIcon(play_icon)
+            self.statusBar().showMessage("Detection disabled", 3000)
+            self.start_stop_action.setIcon(self._glyph_icon("▶"))
             self.start_stop_action.setText("Start detection")
 
     def take_screenshot(self):
-        """Save current frame as image"""
+        """Save current annotated frame to the user snapshot directory without blocking."""
         if self.current_frame is None:
             return
 
-        # Get file path from save dialog
-        file_path, _ = QFileDialog.getSaveFileName(
-            self, "Save frame", f"screenshot_{int(time.time())}.png", "Images (*.png *.jpg)"
-        )
-
-        if file_path:
-            # Save image
-            cv2.imwrite(file_path, self.current_frame)
-            self.statusBar().showMessage(f"Frame saved: {file_path}")
+        try:
+            self.snapshot_dir.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
+            file_path = self.snapshot_dir / f"snapshot_{stamp}.png"
+            if not cv2.imwrite(str(file_path), self.current_frame):
+                raise OSError(f"Could not write snapshot to {file_path}")
+            self.statusBar().showMessage(f"Snapshot saved: {file_path}", 5000)
+        except OSError as exc:
+            self.show_error(f"Snapshot failed: {exc}")
 
     def show_error(self, message: str):
-        """Display error message to user"""
+        """Display a non-blocking inline error banner."""
         if not self._closing:
-            QMessageBox.critical(self, "Error", message)
+            self.error_banner_label.setText(message)
+            self.error_banner.setVisible(True)
+            self.set_state(AppState.ERROR)
+
+    def dismiss_error(self):
+        """Hide the inline error banner and restore the active state badge."""
+        self.error_banner.setVisible(False)
+        self.error_banner_label.clear()
+        if self.state == AppState.ERROR:
+            if self.video_thread.isRunning():
+                next_state = AppState.PAUSED if self.video_thread.paused else AppState.RUNNING
+            else:
+                next_state = AppState.IDLE
+            self.set_state(next_state)
 
     def closeEvent(self, event):
         """Defer closing if the capture backend is still returning from a read."""
@@ -865,36 +1218,36 @@ class MainWindow(QMainWindow):
         event.accept()
 
     def toggle_play_pause(self):
-        """Toggle between play and pause states"""
+        """Toggle video playback between running and paused states."""
         if self.video_thread.paused:
             self.video_thread.resume()
-            self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-pause"))
+            self.play_pause_action.setIcon(self._glyph_icon("❚❚"))
             self.play_pause_action.setText("Pause")
-            self.statusBar().showMessage("Playing")
+            self.set_state(AppState.RUNNING, "Playing")
         else:
             self.video_thread.pause()
-            self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-start"))
+            self.play_pause_action.setIcon(self._glyph_icon("▶"))
             self.play_pause_action.setText("Play")
-            self.statusBar().showMessage("Paused")
+            self.set_state(AppState.PAUSED, "Paused")
 
     def on_video_ended(self):
-        """Handle video end"""
+        """Handle video end."""
         self.video_thread.pause()
-        self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-start"))
+        self.play_pause_action.setIcon(self._glyph_icon("▶"))
         self.play_pause_action.setText("Play")
-        self.statusBar().showMessage("End of video")
+        self.set_state(AppState.PAUSED, "End of video")
 
     def prev_frame(self):
-        """Move to previous frame"""
+        """Move to previous frame."""
         self.video_thread.prev_frame()
 
     def next_frame(self):
-        """Move to next frame"""
+        """Move to next frame."""
         self.video_thread.next_frame()
 
 
 def main():
-    """Application entry point"""
+    """Application entry point."""
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     parser = argparse.ArgumentParser(
         description="Open the desktop application.", allow_abbrev=False
@@ -906,8 +1259,8 @@ def main():
     args, qt_args = parser.parse_known_args()
     app = QApplication([sys.argv[0], *qt_args])
 
-    # Try to set Fusion style
     app.setStyle("Fusion")
+    app.setStyleSheet(DARK_STYLESHEET)
 
     try:
         window = MainWindow(load_gui_config(args.config, args.model))

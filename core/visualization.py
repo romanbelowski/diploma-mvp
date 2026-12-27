@@ -15,10 +15,10 @@ class Visualizer:
     def __init__(self):
         # Default colors for different classes
         self.colors = {
-            "tank": (0, 0, 255),  # Red
-            "ifv": (255, 0, 0),  # Blue
-            "car": (0, 255, 255),  # Yellow
-            "person": (0, 255, 0),  # Green
+            "tank": (50, 85, 230),  # Vermilion (#E65532)
+            "ifv": (248, 189, 56),  # Sky blue (#38BDF8)
+            "car": (66, 194, 245),  # Amber gold (#F5C242)
+            "person": (252, 132, 192),  # Orchid violet (#C084FC)
         }
         self.default_color = (255, 255, 255)  # White
 

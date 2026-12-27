@@ -199,10 +199,10 @@ def test_failed_model_selection_restores_previous_choice(window_factory):
     window = window_factory()
     detector = window.video_thread.detector
     detector.switch_model.return_value = False
-    with patch.object(app.QMessageBox, "critical") as dialog:
-        window.model_combo.setCurrentText("broken")
+    window.model_combo.setCurrentText("broken")
 
-    dialog.assert_called_once()
+    assert window.error_banner.isVisible()
+    assert "broken" in window.error_banner_label.text()
     detector.switch_model.assert_called_once_with("broken")
     assert window.model_combo.currentText() == "my_model"
     assert window.config.get_model_path() == detector.model_path
