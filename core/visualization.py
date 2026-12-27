@@ -79,6 +79,16 @@ class Visualizer:
 
         return frame
 
+    def format_track_label(self, track: dict[str, Any]) -> str:
+        """Format a track overlay label matching the GUI: '<class> #<id>[ <conf>]'."""
+        cls_name = str(track.get("class_name", ""))
+        track_id = track.get("id", "?")
+        label = f"{cls_name} #{track_id}" if cls_name else f"#{track_id}"
+        conf = track.get("confidence")
+        if self.show_confidence and conf is not None:
+            label += f" {float(conf):.2f}"
+        return label
+
     def draw_tracks(
         self,
         frame: np.ndarray,
@@ -120,9 +130,7 @@ class Visualizer:
                     pts = np.asarray(trajectory, dtype=np.int32).reshape((-1, 1, 2))
                     cv2.polylines(frame, [pts], isClosed=False, color=color, thickness=2)
 
-            # Draw track ID
-            track_id = track.get("id", "?")
-            label = f"ID: {track_id}"
+            label = self.format_track_label(track)
 
             # Draw label background
             (label_w, label_h), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 2)

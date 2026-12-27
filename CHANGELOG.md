@@ -4,6 +4,12 @@ All notable changes to this project are in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Tracking overlay labels in `core/visualization.py` now show class name, track ID and confidence (for example `ifv #3 0.85`), matching the desktop GUI.
+
 ## [1.0.0] - 2026-12-27
 
 ### Added

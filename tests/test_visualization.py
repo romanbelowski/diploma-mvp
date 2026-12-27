@@ -111,3 +111,48 @@ class TestVisualizer:
         result = vis.draw_stats(frame, {"car": 3, "person": 1})
         # White text pixels must be drawn in the top-left overlay area
         assert np.any(result[:120, :200] == 255)
+
+    def test_format_track_label_includes_class_id_and_confidence(self):
+        vis = Visualizer()
+        track = {
+            "id": 3,
+            "bbox": (50, 50, 150, 150),
+            "class_name": "ifv",
+            "confidence": 0.85,
+            "trajectory": [],
+        }
+        assert vis.format_track_label(track) == "ifv #3 0.85"
+
+        vis.show_confidence = False
+        assert vis.format_track_label(track) == "ifv #3"
+
+        vis.show_confidence = True
+        track_no_conf = {**track, "confidence": None}
+        assert vis.format_track_label(track_no_conf) == "ifv #3"
+
+    def test_draw_tracks_renders_class_and_confidence_in_label(self):
+        vis = Visualizer()
+        track_ifv = {
+            "id": 3,
+            "bbox": (100, 100, 200, 200),
+            "class_name": "ifv",
+            "confidence": 0.85,
+            "trajectory": [],
+        }
+        track_tank = {**track_ifv, "class_name": "tank"}
+
+        vis.show_confidence = True
+        with_conf = vis.draw_tracks(create_test_image(), [track_ifv])
+        vis.show_confidence = False
+        without_conf = vis.draw_tracks(create_test_image(), [track_ifv])
+
+        # Label area above the box (y in 70..100) must be wider when confidence is included
+        assert np.count_nonzero(with_conf[70:100, 100:]) > np.count_nonzero(
+            without_conf[70:100, 100:]
+        )
+
+        # Changing class name changes the rendered label pixels (even with same color)
+        vis.set_class_colors({"tank": vis.colors["ifv"]})
+        drawn_ifv = vis.draw_tracks(create_test_image(), [track_ifv])
+        drawn_tank = vis.draw_tracks(create_test_image(), [track_tank])
+        assert not np.array_equal(drawn_ifv[70:100, 100:], drawn_tank[70:100, 100:])
