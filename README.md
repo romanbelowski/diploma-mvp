@@ -29,7 +29,7 @@ The system addresses the unique challenges presented by drone-acquired data, inc
 *   **PyTorch**
 *   **Label Studio** (for dataset annotation)
 *   **Google Colab** (for model training)
-*   **PyQt6** 
+*   **PyQt6**
 
 
 ## Tests
@@ -130,4 +130,3 @@ See [LICENSE.md](LICENSE.md) for detailed terms and conditions.
 
 For commercial licensing inquiries, please contact:
 Roman Hrabkov (roman.hrabkov@gmail.com)
-
