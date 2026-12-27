@@ -203,6 +203,8 @@ class VideoThread(QThread):
 
 class MainWindow(QMainWindow):
     """Main application window"""
+
+    IDLE_MESSAGE = "Open a video file or select the camera to begin."
     
     def __init__(self, config=None):
         super().__init__()
@@ -236,7 +238,7 @@ class MainWindow(QMainWindow):
 
     def setup_ui(self):
         """Setup user interface"""
-        self.setWindowTitle("Система виявлення об'єктів на аерофотознімках")
+        self.setWindowTitle("Aerial imagery viewer")
         self.setMinimumSize(1000, 700)
         
         # Create central widget and layout
@@ -245,7 +247,7 @@ class MainWindow(QMainWindow):
         main_layout = QVBoxLayout(self.central_widget)
         
         # Create video display
-        self.display_label = QLabel("Open a video file or select the camera to begin.")
+        self.display_label = QLabel(self.IDLE_MESSAGE)
         self.display_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.display_label.setStyleSheet("background-color: #17191c; color: #e5e7eb; padding: 8px;")
         self.display_label.setMinimumSize(640, 480)
@@ -304,14 +306,7 @@ class MainWindow(QMainWindow):
                     
                 confidence = det['confidence']
 
-                # Different color for each class - updated for new classes
-                colors = {
-                    "Танк": (0, 0, 255),  # Red
-                    "БТР/БМП": (255, 0, 0),  # Blue
-                    "Авто": (0, 255, 255),  # Yellow
-                    "Людина": (0, 255, 0),  # Green
-                }
-                color = colors.get(cls_name, (255, 255, 255))  # Default: white
+                color = self.class_colors.get(cls_name, (255, 255, 255))
 
                 # Convert coordinates to integers
                 x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
@@ -341,57 +336,29 @@ class MainWindow(QMainWindow):
         
     def create_toolbar(self):
         """Create main toolbar"""
-        self.toolbar = self.addToolBar("Головна панель інструментів")
+        self.toolbar = self.addToolBar("Playback")
+        self.toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
 
-        # Open file button
-        open_icon = QIcon.fromTheme("document-open") or QIcon()
-        self.open_action = QAction(open_icon, "Відкрити файл", self)
-        self.open_action.triggered.connect(self.open_file)
-        self.toolbar.addAction(self.open_action)
+        def action(icon, label, handler):
+            button = QAction(QIcon.fromTheme(icon), label, self)
+            button.triggered.connect(handler)
+            self.toolbar.addAction(button)
+            return button
 
-        # Use camera button
-        camera_icon = QIcon.fromTheme("camera-video") or QIcon()
-        self.camera_action = QAction(camera_icon, "Використати камеру", self)
-        self.camera_action.triggered.connect(self.use_camera)
-        self.toolbar.addAction(self.camera_action)
-
+        self.open_action = action("document-open", "Open file", self.open_file)
+        self.camera_action = action("camera-video", "Use camera", self.use_camera)
         self.toolbar.addSeparator()
-
-        # Play/Pause button
-        self.play_pause_action = QAction(QIcon.fromTheme("media-playback-start") or QIcon(), "Пауза", self)
-        self.play_pause_action.triggered.connect(self.toggle_play_pause)
-        self.toolbar.addAction(self.play_pause_action)
-
-        # Previous frame button
-        prev_frame_icon = QIcon.fromTheme("media-skip-backward") or QIcon()
-        self.prev_frame_action = QAction(prev_frame_icon, "Попередній кадр", self)
-        self.prev_frame_action.triggered.connect(self.prev_frame)
-        self.toolbar.addAction(self.prev_frame_action)
-
-        # Next frame button
-        next_frame_icon = QIcon.fromTheme("media-skip-forward") or QIcon()
-        self.next_frame_action = QAction(next_frame_icon, "Наступний кадр", self)
-        self.next_frame_action.triggered.connect(self.next_frame)
-        self.toolbar.addAction(self.next_frame_action)
-
+        self.play_pause_action = action("media-playback-pause", "Pause", self.toggle_play_pause)
+        self.prev_frame_action = action("media-skip-backward", "Previous frame", self.prev_frame)
+        self.next_frame_action = action("media-skip-forward", "Next frame", self.next_frame)
         self.toolbar.addSeparator()
-
-        # Start/Stop detection button
-        play_icon = QIcon.fromTheme("media-playback-start") or QIcon()
-        self.start_stop_action = QAction(play_icon, "Старт/Стоп", self)
-        self.start_stop_action.triggered.connect(self.toggle_processing)
-        self.toolbar.addAction(self.start_stop_action)
-
-        # Screenshot button
-        photo_icon = QIcon.fromTheme("camera-photo") or QIcon()
-        self.screenshot_action = QAction(photo_icon, "Знімок екрана", self)
-        self.screenshot_action.triggered.connect(self.take_screenshot)
-        self.toolbar.addAction(self.screenshot_action)
+        self.start_stop_action = action("media-playback-pause", "Stop detection", self.toggle_processing)
+        self.screenshot_action = action("camera-photo", "Save frame", self.take_screenshot)
 
     def create_settings_panel(self):
         """Create settings sidebar"""
         # Create dock widget for settings panel
-        self.settings_dock = QDockWidget("Налаштування", self)
+        self.settings_dock = QDockWidget("Settings", self)
         self.settings_dock.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea | Qt.DockWidgetArea.LeftDockWidgetArea)
 
         # Container for settings
@@ -399,35 +366,35 @@ class MainWindow(QMainWindow):
         settings_layout = QVBoxLayout(settings_container)
 
         # Detection settings group
-        detection_group = QGroupBox("Параметри виявлення")
+        detection_group = QGroupBox("Detection")
         detection_layout = QGridLayout()
 
         # Confidence threshold
-        detection_layout.addWidget(QLabel("Поріг впевненості:"), 0, 0)
+        detection_layout.addWidget(QLabel("Confidence"), 0, 0)
         self.confidence_slider = QSlider(Qt.Orientation.Horizontal)
         self.confidence_slider.setRange(1, 99)
-        self.confidence_slider.setValue(25)
+        self.confidence_slider.setValue(round(self.config.get_confidence_threshold() * 100))
         detection_layout.addWidget(self.confidence_slider, 0, 1)
-        self.confidence_value = QLabel("0.25")
+        self.confidence_value = QLabel(f"{self.confidence_slider.value() / 100:.2f}")
         detection_layout.addWidget(self.confidence_value, 0, 2)
         self.confidence_slider.valueChanged.connect(
             lambda v: self.confidence_value.setText(f"{v / 100:.2f}")
         )
 
         # IoU threshold
-        detection_layout.addWidget(QLabel("Поріг IoU:"), 1, 0)
+        detection_layout.addWidget(QLabel("IoU"), 1, 0)
         self.iou_slider = QSlider(Qt.Orientation.Horizontal)
         self.iou_slider.setRange(1, 99)
-        self.iou_slider.setValue(45)
+        self.iou_slider.setValue(round(self.config.get_iou_threshold() * 100))
         detection_layout.addWidget(self.iou_slider, 1, 1)
-        self.iou_value = QLabel("0.45")
+        self.iou_value = QLabel(f"{self.iou_slider.value() / 100:.2f}")
         detection_layout.addWidget(self.iou_value, 1, 2)
         self.iou_slider.valueChanged.connect(
             lambda v: self.iou_value.setText(f"{v / 100:.2f}")
         )
 
         # Model selection
-        detection_layout.addWidget(QLabel("Модель:"), 2, 0)
+        detection_layout.addWidget(QLabel("Model"), 2, 0)
         self.model_combo = QComboBox()
         
         # Get available models
@@ -448,7 +415,7 @@ class MainWindow(QMainWindow):
         settings_layout.addWidget(detection_group)
 
         # Display settings group
-        self.display_group = QGroupBox("Налаштування відображення")
+        self.display_group = QGroupBox("Display")
         self.display_layout = QVBoxLayout()
 
         # Checkboxes for object classes - use raw class names from model
@@ -466,14 +433,20 @@ class MainWindow(QMainWindow):
             self.class_checkboxes[cls] = checkbox
 
         # Display options
-        self.show_confidence = QCheckBox("Показувати впевненість")
+        self.show_confidence = QCheckBox("Show confidence")
         display = self.config.get_visualization_config()
+        self.class_colors = {name: tuple(color) for name, color in display["colors"].items()}
         self.show_confidence.setChecked(display["show_confidence"])
         self.display_layout.addWidget(self.show_confidence)
 
-        self.show_trajectory = QCheckBox("Показувати траєкторії")
+        self.show_trajectory = QCheckBox("Show trajectories")
         self.show_trajectory.setChecked(display["show_trajectory"])
         self.display_layout.addWidget(self.show_trajectory)
+
+        # These settings are shown for reference until the video pipeline supports them.
+        for control in (self.confidence_slider, self.iou_slider, self.show_trajectory):
+            control.setEnabled(False)
+            control.setToolTip("Configuration preview only. Not applied to playback.")
 
         # Set layout for display settings group
         self.display_group.setLayout(self.display_layout)
@@ -519,7 +492,7 @@ class MainWindow(QMainWindow):
     def create_stats_panel(self):
         """Create statistics panel"""
         # Create dock widget for statistics
-        self.stats_dock = QDockWidget("Статистика", self)
+        self.stats_dock = QDockWidget("Statistics", self)
         self.stats_dock.setAllowedAreas(Qt.DockWidgetArea.RightDockWidgetArea |
                                         Qt.DockWidgetArea.LeftDockWidgetArea |
                                         Qt.DockWidgetArea.BottomDockWidgetArea)
@@ -530,7 +503,7 @@ class MainWindow(QMainWindow):
 
         # Statistics table for detected objects
         self.stats_table = QTableWidget(0, 2)
-        self.stats_table.setHorizontalHeaderLabels(["Клас", "Кількість"])
+        self.stats_table.setHorizontalHeaderLabels(["Class", "Count"])
         self.stats_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.stats_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
         stats_layout.addWidget(self.stats_table)
@@ -544,7 +517,7 @@ class MainWindow(QMainWindow):
     def create_resource_monitor(self):
         """Create system resource monitoring panel"""
         # Create dock widget for resource monitor
-        self.monitor_dock = QDockWidget("Системні ресурси", self)
+        self.monitor_dock = QDockWidget("System resources", self)
         self.monitor_dock.setAllowedAreas(Qt.DockWidgetArea.TopDockWidgetArea |
                                           Qt.DockWidgetArea.BottomDockWidgetArea)
 
@@ -684,9 +657,9 @@ class MainWindow(QMainWindow):
         """Open video file"""
         file_path, _ = QFileDialog.getOpenFileName(
             self,
-            "Відкрити відеофайл",
+            "Open a video file",
             "",
-            "Відеофайли (*.mp4 *.avi *.mov *.mkv);;Всі файли (*)"
+            "Video files (*.mp4 *.avi *.mov *.mkv);;All files (*)"
         )
 
         if file_path:
@@ -731,21 +704,23 @@ class MainWindow(QMainWindow):
         self.update_fps(0)
         self.statusBar().clearMessage()
         if self.current_frame is None:
-            self.display_label.setText("Open a video file or select the camera to begin.")
+            self.display_label.setText(self.IDLE_MESSAGE)
 
     def toggle_processing(self):
         """Toggle object detection processing"""
         self.video_thread.process_enabled = not self.video_thread.process_enabled
 
-        play_icon = QIcon.fromTheme("media-playback-start") or QIcon()
-        pause_icon = QIcon.fromTheme("media-playback-pause") or QIcon()
+        play_icon = QIcon.fromTheme("media-playback-start")
+        pause_icon = QIcon.fromTheme("media-playback-pause")
 
         if self.video_thread.process_enabled:
-            self.statusBar().showMessage("Обробку увімкнено")
+            self.statusBar().showMessage("Detection enabled")
             self.start_stop_action.setIcon(pause_icon)
+            self.start_stop_action.setText("Stop detection")
         else:
-            self.statusBar().showMessage("Обробку вимкнено")
+            self.statusBar().showMessage("Detection disabled")
             self.start_stop_action.setIcon(play_icon)
+            self.start_stop_action.setText("Start detection")
 
     def take_screenshot(self):
         """Save current frame as image"""
@@ -755,15 +730,15 @@ class MainWindow(QMainWindow):
         # Get file path from save dialog
         file_path, _ = QFileDialog.getSaveFileName(
             self,
-            "Зберегти знімок екрана",
+            "Save frame",
             f"screenshot_{int(time.time())}.png",
-            "Зображення (*.png *.jpg)"
+            "Images (*.png *.jpg)"
         )
 
         if file_path:
             # Save image
             cv2.imwrite(file_path, self.current_frame)
-            self.statusBar().showMessage(f"Знімок збережено: {file_path}")
+            self.statusBar().showMessage(f"Frame saved: {file_path}")
 
     def show_error(self, message: str):
         """Display error message to user"""
@@ -786,21 +761,21 @@ class MainWindow(QMainWindow):
         """Toggle between play and pause states"""
         if self.video_thread.paused:
             self.video_thread.resume()
-            self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-pause") or QIcon())
-            self.play_pause_action.setText("Пауза")
-            self.statusBar().showMessage("Відтворення відео")
+            self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-pause"))
+            self.play_pause_action.setText("Pause")
+            self.statusBar().showMessage("Playing")
         else:
             self.video_thread.pause()
-            self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-start") or QIcon())
-            self.play_pause_action.setText("Відтворити")
-            self.statusBar().showMessage("Відео на паузі")
+            self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-start"))
+            self.play_pause_action.setText("Play")
+            self.statusBar().showMessage("Paused")
 
     def on_video_ended(self):
         """Handle video end"""
         self.video_thread.pause()
-        self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-start") or QIcon())
-        self.play_pause_action.setText("Відтворити")
-        self.statusBar().showMessage("Відео завершено")
+        self.play_pause_action.setIcon(QIcon.fromTheme("media-playback-start"))
+        self.play_pause_action.setText("Play")
+        self.statusBar().showMessage("End of video")
 
     def prev_frame(self):
         """Move to previous frame"""

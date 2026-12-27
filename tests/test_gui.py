@@ -178,3 +178,18 @@ def test_interrupt_during_source_open_is_not_lost(qt):
             assert worker.wait(3000)
         capture.return_value.read.assert_not_called()
         capture.return_value.release.assert_called_once_with()
+
+
+def test_toolbar_is_readable_without_a_desktop_icon_theme(window_factory):
+    window = window_factory()
+    assert window.toolbar.toolButtonStyle() == app.Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+    assert window.open_action.text() == "Open file"
+    assert window.camera_action.text() == "Use camera"
+    assert window.display_label.text() == window.IDLE_MESSAGE
+
+
+def test_display_uses_configured_class_names_and_colors(window_factory):
+    window = window_factory()
+    colors = window.config.get_visualization_config()["colors"]
+    assert set(colors) == {"car", "ifv", "person", "tank"}
+    assert window.class_colors == {name: tuple(value) for name, value in colors.items()}

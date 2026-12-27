@@ -45,10 +45,10 @@ class Config:
                 'show_trajectory': True,
                 'trajectory_length': 30,
                 'colors': {
-                    'Танк': [0, 0, 255],      # Red
-                    'БТР/БМП': [255, 0, 0],   # Blue
-                    'Авто': [0, 255, 255],    # Yellow
-                    'Людина': [0, 255, 0]     # Green
+                    'tank': [0, 0, 255],      # Red
+                    'ifv': [255, 0, 0],   # Blue
+                    'car': [0, 255, 255],    # Yellow
+                    'person': [0, 255, 0]     # Green
                 }
             },
             'video': {
