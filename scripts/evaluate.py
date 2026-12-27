@@ -16,6 +16,26 @@ from pathlib import Path
 from typing import Any
 
 
+def per_class_metrics(box: Any, names: dict[int, str]) -> dict[str, dict[str, float]]:
+    """Return metrics for each class that occurs in the evaluated split.
+
+    Ultralytics stores per-class results only for classes with labels in the
+    split (``box.ap_class_index``). A split without some classes, such as the
+    VisDrone set without ``ifv`` and ``tank``, therefore has fewer rows than
+    ``names``. Classes that are absent from the split are not reported.
+    """
+    per_class: dict[str, dict[str, float]] = {}
+    for i, class_id in enumerate(box.ap_class_index):
+        p, rec, ap50, ap = box.class_result(i)
+        per_class[str(names[int(class_id)])] = {
+            "precision": round(float(p), 4),
+            "recall": round(float(rec), 4),
+            "mAP50": round(float(ap50), 4),
+            "mAP50_95": round(float(ap), 4),
+        }
+    return per_class
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Evaluate a YOLOv8 checkpoint on a YOLO-format validation split."
@@ -102,15 +122,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"mAP50-95={metrics['overall']['mAP50_95']:.4f}"
     )
 
-    for idx, cname in model.names.items():
-        p, rec, ap50, ap = results.box.class_result(idx)
-        metrics["per_class"][str(cname)] = {
-            "precision": round(float(p), 4),
-            "recall": round(float(rec), 4),
-            "mAP50": round(float(ap50), 4),
-            "mAP50_95": round(float(ap), 4),
-        }
-        print(f"  {cname:8s} P={p:.4f} R={rec:.4f} mAP50={ap50:.4f} mAP50-95={ap:.4f}")
+    for cname, values in per_class_metrics(results.box, model.names).items():
+        metrics["per_class"][cname] = values
+        print(
+            f"  {cname:8s} P={values['precision']:.4f} R={values['recall']:.4f} "
+            f"mAP50={values['mAP50']:.4f} mAP50-95={values['mAP50_95']:.4f}"
+        )
 
     if args.save_json:
         out_path = Path(args.save_json)

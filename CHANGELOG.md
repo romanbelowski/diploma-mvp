@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `scripts/evaluate.py` no longer fails on splits that do not contain all classes, such as the VisDrone set.
+
 ### Changed
 
 - BoT-SORT is the default tracker in `config.yaml`, the CLI and the GUI.

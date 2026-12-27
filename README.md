@@ -84,11 +84,9 @@ A second checkpoint, `yolov8m_custom.pt`, is a YOLOv8m model. It is not in the r
 ```bash
 gh release download v1.0.0 -p yolov8m_custom.pt -D models
 
-# Alternative, after the repository is public:
+# Alternative without the GitHub CLI:
 curl -L -o models/yolov8m_custom.pt https://github.com/romanbelowski/diploma-mvp/releases/download/v1.0.0/yolov8m_custom.pt
 ```
-
-While the repository is private, the download needs authentication. Use `gh release download`, or use `curl` with a token.
 
 The default inference image size in `config.yaml` is 640 px. You can change it with the `--imgsz` option of the CLI.
 
