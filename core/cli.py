@@ -127,7 +127,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--track",
         action="store_true",
-        help="Track objects across frames (uses tracking.tracker from config, default: sort)",
+        help="Track objects across frames (uses tracking.tracker from config, default: botsort)",
     )
     parser.add_argument(
         "--tracker",
@@ -202,7 +202,7 @@ def load_settings(args: argparse.Namespace) -> dict[str, Any]:
 
     tracking_config = dict(config.get_tracking_config())
     tracker_name = (
-        str(args.tracker if args.tracker is not None else tracking_config.get("tracker", "sort"))
+        str(args.tracker if args.tracker is not None else tracking_config.get("tracker", "botsort"))
         .strip()
         .lower()
     )

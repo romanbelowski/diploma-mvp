@@ -27,7 +27,7 @@ This README uses the principles of ASD-STE100 Simplified Technical English (STE)
 
 ## Overview
 
-The software loads a trained YOLOv8 model and finds objects in each frame. It can also track the detected objects from frame to frame with three backends: `sort` (default), `bytetrack` and `botsort`. Each tracker gives every tracked object a persistent track ID and trajectory.
+The software loads a trained YOLOv8 model and finds objects in each frame. It can also track the detected objects from frame to frame with three backends: `botsort` (default), `bytetrack` and `sort`. Each tracker gives every tracked object a persistent track ID and trajectory.
 
 You can operate the software in three ways:
 
@@ -268,7 +268,7 @@ python -m core.cli path/to/frame.jpg
 python -m core.cli path/to/frames/
 python -m core.cli path/to/clip.mp4 --output runs/cli --save-json
 
-# Tracking with the default tracker (SORT) or ByteTrack / BoT-SORT
+# Tracking with the default tracker (BoT-SORT), ByteTrack or SORT
 python -m core.cli path/to/clip.mp4 --track --save-json runs/cli/tracked.json
 python -m core.cli path/to/clip.mp4 --tracker bytetrack --save-json runs/cli/byte.json
 python -m core.cli path/to/clip.mp4 --tracker botsort --save-json runs/cli/botsort.json
@@ -288,7 +288,7 @@ Options:
 | `--iou` | IoU threshold for non-maximum suppression. Default: from `config.yaml`. |
 | `--imgsz` | Inference image size. Default: 640. |
 | `--device` | Inference device, for example `cpu` or `cuda`. Default: `cpu`. |
-| `--track` | Track objects across frames using `tracking.tracker` from `config.yaml` (default: `sort`). |
+| `--track` | Track objects across frames using `tracking.tracker` from `config.yaml` (default: `botsort`). |
 | `--tracker NAME` | Select tracking backend: `sort`, `bytetrack` or `botsort` (implies `--track`). |
 | `--output DIR`, `-o DIR` | Directory for the annotated output. Default: `runs/cli`. |
 | `--save-json [PATH]` | Write the detections and a summary to a JSON file. |

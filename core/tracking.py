@@ -494,7 +494,7 @@ def create_tracker(
 ) -> TrackerProtocol:
     """Build a tracker backend from config and optional explicit backend override."""
     cfg = tracking_config or {}
-    name = str(tracker_type if tracker_type is not None else cfg.get("tracker", "sort"))
+    name = str(tracker_type if tracker_type is not None else cfg.get("tracker", "botsort"))
     name = name.strip().lower()
     if name not in TRACKER_TYPES:
         allowed = ", ".join(TRACKER_TYPES)

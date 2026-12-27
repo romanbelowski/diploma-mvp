@@ -64,6 +64,14 @@ def window(qt):
     qt.processEvents()
 
 
+@pytest.fixture
+def sort_window(window):
+    """Window with the SORT backend selected, for tests of SORT internals."""
+    window.tracker_combo.setCurrentIndex(window.tracker_combo.findData("sort"))
+    assert window.video_thread.tracker.name == "sort"
+    return window
+
+
 def run_frames(window, count):
     """Process frames through the worker and collect the emitted detections."""
     emitted = []
@@ -91,7 +99,8 @@ def test_controls_are_enabled(window):
     assert window.enable_tracking.isChecked()
 
 
-def test_initial_thresholds_come_from_config(window):
+def test_initial_thresholds_come_from_config(sort_window):
+    window = sort_window
     assert window.video_thread.get_thresholds() == (
         window.config.get_confidence_threshold(),
         window.config.get_iou_threshold(),
@@ -157,7 +166,8 @@ def test_tracker_keeps_ids_across_frames():
     assert tracker.next_id == 0
 
 
-def test_track_ids_persist_across_frames(window):
+def test_track_ids_persist_across_frames(sort_window):
+    window = sort_window
     emitted = run_frames(window, 5)
     ids = [sorted(det["id"] for det in detections) for _, detections in emitted]
     assert ids == [[0, 1]] * 5
@@ -169,14 +179,16 @@ def test_track_ids_persist_across_frames(window):
     )
 
 
-def test_trajectory_history_is_bounded(window):
+def test_trajectory_history_is_bounded(sort_window):
+    window = sort_window
     limit = window.config.get_visualization_config()["trajectory_length"]
     emitted = run_frames(window, limit + 5)
     assert all(len(det["trajectory"]) == limit for det in emitted[-1][1])
     assert all(len(track.trajectory) <= limit for track in window.video_thread.tracker.tracks)
 
 
-def test_trajectories_render_in_class_colour(window):
+def test_trajectories_render_in_class_colour(sort_window):
+    window = sort_window
     _, detections = run_frames(window, 6)[-1]
     car = next(det for det in detections if det["class_name"] == "car")
     colour = window.class_colors["car"]
@@ -202,7 +214,8 @@ def test_track_ids_are_drawn_on_boxes(window):
     assert np.count_nonzero(with_ids) > np.count_nonzero(without_ids)
 
 
-def test_tracking_toggle_removes_ids(window):
+def test_tracking_toggle_removes_ids(sort_window):
+    window = sort_window
     run_frames(window, 3)
     window.enable_tracking.setChecked(False)
     assert not window.show_trajectory.isEnabled()
@@ -215,7 +228,8 @@ def test_tracking_toggle_removes_ids(window):
     assert sorted(det["id"] for det in detections) == [0, 1]
 
 
-def test_tracker_resets_when_source_or_model_changes(window):
+def test_tracker_resets_when_source_or_model_changes(sort_window):
+    window = sort_window
     run_frames(window, 3)
     assert window.video_thread.tracker.next_id == 2
 
@@ -230,8 +244,8 @@ def test_tracker_resets_when_source_or_model_changes(window):
 
 
 def test_gui_tracker_selector_switches_backend_and_status(window):
-    assert window.tracker_combo.currentData() == "sort"
-    assert window.tracking_status_label.text() == "TRACK: SORT"
+    assert window.tracker_combo.currentData() == "botsort"
+    assert window.tracking_status_label.text() == "TRACK: BOTSORT"
 
     run_frames(window, 2)
     byte_idx = window.tracker_combo.findData("bytetrack")

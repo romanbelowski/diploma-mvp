@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- BoT-SORT is the default tracker in `config.yaml`, the CLI and the GUI.
+
 ### Added
 
 - Dataset template `data.yaml` and training/evaluation wrappers `scripts/train.py` and `scripts/evaluate.py` with the Kaggle v2 defaults.

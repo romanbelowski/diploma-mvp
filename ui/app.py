@@ -134,7 +134,7 @@ class VideoThread(QThread):
         self.iou = 0.45
         self.tracking_enabled = True
         self.trajectory_length = 30
-        self._tracking_config = {"tracker": "sort"}
+        self._tracking_config = {"tracker": "botsort"}
         self.tracker = Tracker()
         self.total_frames = 0
         self.current_frame = 0
