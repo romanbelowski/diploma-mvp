@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes to this project are in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [1.0.0] - 2026-12-27
+
+### Added
+
+- Headless command-line interface (CLI) in `core/cli.py` for images, folders, video files and cameras.
+- CPU Docker image that runs the CLI as a non-root user, and a Docker Compose service.
+- CI workflow with lint (ruff, mypy), tests on Python 3.11 and 3.12 with coverage, and a Docker build with a smoke test.
+- Release workflow that publishes the CPU image to the GitHub Container Registry (GHCR) on version tags.
+- Development tooling: `pyproject.toml`, Makefile, pre-commit hooks, ruff and mypy settings, and Dependabot.
+- Dark operator layout for the PyQt6 desktop application, with colour-blind-safe class colours, a legend, a track event log, a telemetry status bar and keyboard shortcuts.
+- README in ASD-STE100 Simplified Technical English, with thesis background, measured results, dataset description and limitations.
+
+### Changed
+
+- Replaced `models/my_model.pt` with the YOLOv8s model "Kaggle v2", trained on Kaggle.
+- Improved inference and tracking speed, and rewrote weak tests.
+- Connected tracking, trajectories and threshold sliders in the desktop window, and made the modular window the main entry point.
+- Moved the unused YOLOv8m checkpoint `yolov8m_custom.pt` out of the repository. Both checkpoints are assets of this release.
+- Replaced the dual non-commercial/commercial license with the GNU AGPL-3.0 license, because the project depends on Ultralytics YOLOv8 (AGPL-3.0).
+
+[1.0.0]: https://github.com/romanbelowski/diploma-mvp/releases/tag/v1.0.0

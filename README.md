@@ -229,6 +229,16 @@ docker run --rm -v "$PWD/models:/app/models:ro" -v "$PWD/out:/data/out" -v "$PWD
 
 If your user cannot access the Docker daemon, put `sudo` before the `docker` commands.
 
+#### Docker image from GHCR
+
+The release workflow publishes the CPU image to the GitHub Container Registry (GHCR). You can run it without a local build:
+
+```bash
+docker run --rm ghcr.io/romanbelowski/diploma-mvp:cpu --help
+```
+
+The image is public only after the repository and the package are public. Until then, the pull needs a login to `ghcr.io`.
+
 #### Docker Compose
 
 `compose.yaml` mounts `./input` as `/data/in` (read-only) and `./out` as `/data/out`.
@@ -284,7 +294,8 @@ Keyboard shortcuts:
 ├── compose.yaml           Docker Compose service for the CLI
 ├── Makefile               Development commands
 ├── pyproject.toml         Package metadata, dependencies and tool settings
-└── .github/workflows/     CI workflow
+├── .github/workflows/     CI and release workflows
+└── CHANGELOG.md           Notable changes for each release
 ```
 
 ## Development
