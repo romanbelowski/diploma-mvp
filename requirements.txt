@@ -1,8 +1,10 @@
-numpy>=1.21.0
-opencv-python>=4.5.0
-PyQt6>=6.4.0
-PyYAML>=6.0
-filterpy>=1.4.5
-ultralytics>=8.0.0
-psutil>=5.9.0
-scipy>=1.7.0
+numpy>=2.0,<3
+opencv-python>=4.10,<5
+PyQt6>=6.4,<7
+PyYAML>=6.0,<7
+filterpy>=1.4.5,<2
+ultralytics>=8.0,<9
+psutil>=7.0,<8
+scipy>=1.13,<2
+
+# Optional GPU telemetry: GPUtil>=1.4,<2
