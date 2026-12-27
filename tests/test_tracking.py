@@ -159,3 +159,118 @@ class TestTrackerMultiFrame:
             assert all(float(t.kalman.x[2, 0]) > 0.0 for t in tracker.tracks)
             for t in tracks:
                 assert all(math.isfinite(v) for v in t["bbox"])
+
+
+class TestTrackerBackends:
+    """Behavioral tests across SORT, ByteTrack and BoT-SORT backends."""
+
+    @pytest.mark.parametrize("backend", ["sort", "bytetrack", "botsort"])
+    def test_id_persists_for_smoothly_moving_object(self, backend):
+        from core.tracking import create_tracker
+
+        tracker = create_tracker(
+            {"max_age": 10, "min_hits": 1, "iou_threshold": 0.3}, tracker_type=backend
+        )
+        frame = np.zeros((240, 320, 3), dtype=np.uint8)
+
+        seen_ids: list[int] = []
+        for step in range(8):
+            x1 = 30.0 + step * 6.0
+            y1 = 40.0 + step * 3.0
+            det = _det(x1, y1, x1 + 50.0, y1 + 40.0, class_name="tank", confidence=0.87)
+            tracker.update([det], frame=frame)
+            active = tracker.active_tracks()
+            assert len(active) == 1
+            track = active[0]
+
+            # Exact output schema and types
+            assert set(track.keys()) == {"id", "bbox", "class_name", "confidence", "trajectory"}
+            assert isinstance(track["id"], int)
+            assert len(track["bbox"]) == 4
+            assert all(math.isfinite(v) for v in track["bbox"])
+            assert track["class_name"] == "tank"
+            assert track["confidence"] == pytest.approx(0.87, abs=1e-4)
+            assert len(track["trajectory"]) == step + 1
+            seen_ids.append(track["id"])
+
+        assert len(set(seen_ids)) == 1
+
+    @pytest.mark.parametrize("backend", ["sort", "bytetrack", "botsort"])
+    def test_two_separated_objects_get_distinct_persistent_ids(self, backend):
+        from core.tracking import create_tracker
+
+        tracker = create_tracker(
+            {"max_age": 10, "min_hits": 1, "iou_threshold": 0.3}, tracker_type=backend
+        )
+        frame = np.zeros((300, 400, 3), dtype=np.uint8)
+
+        first_map: dict[str, int] | None = None
+        for step in range(6):
+            dets = [
+                _det(20 + step * 5, 30, 80 + step * 5, 80, class_name="ifv", confidence=0.91),
+                _det(240 + step * 4, 180, 300 + step * 4, 230, class_name="car", confidence=0.76),
+            ]
+            tracker.update(dets, frame=frame)
+            active = tracker.active_tracks()
+            assert len(active) == 2
+            by_class = {t["class_name"]: t for t in active}
+            assert set(by_class.keys()) == {"ifv", "car"}
+            assert by_class["ifv"]["confidence"] == pytest.approx(0.91, abs=1e-4)
+            assert by_class["car"]["confidence"] == pytest.approx(0.76, abs=1e-4)
+            assert by_class["ifv"]["id"] != by_class["car"]["id"]
+            if first_map is None:
+                first_map = {k: v["id"] for k, v in by_class.items()}
+            else:
+                assert {k: v["id"] for k, v in by_class.items()} == first_map
+
+    @pytest.mark.parametrize("backend", ["sort", "bytetrack", "botsort"])
+    def test_empty_frames_reset_and_trim_trajectories(self, backend):
+        from core.tracking import create_tracker
+
+        tracker = create_tracker({"max_age": 10, "min_hits": 1}, tracker_type=backend)
+        frame = np.zeros((240, 320, 3), dtype=np.uint8)
+
+        for step in range(6):
+            tracker.update(
+                [_det(40 + step * 4, 40, 90 + step * 4, 90, class_name="car")], frame=frame
+            )
+        tracker.trim_trajectories(3)
+        assert len(tracker.active_tracks()[0]["trajectory"]) == 3
+
+        # Empty frame must not crash or return active matches.
+        tracker.update([], frame=frame)
+        assert tracker.active_tracks() == []
+
+        # Reset clears history and restarts trajectories cleanly.
+        tracker.reset()
+        assert tracker.active_tracks() == []
+        tracker.update([_det(40, 40, 90, 90, class_name="car")], frame=frame)
+        active = tracker.active_tracks()
+        assert len(active) == 1
+        assert len(active[0]["trajectory"]) == 1
+
+    def test_bytetrack_keeps_id_through_low_confidence_dip(self):
+        from core.tracking import create_tracker
+
+        tracker = create_tracker(tracker_type="bytetrack")
+        frame = np.zeros((240, 320, 3), dtype=np.uint8)
+
+        # High confidence for 3 frames -> low confidence (0.15) for 2 frames -> high again.
+        scores = [0.90, 0.88, 0.85, 0.15, 0.15, 0.86]
+        ids: list[int] = []
+        for step, score in enumerate(scores):
+            x = 50.0 + step * 4.0
+            tracker.update(
+                [_det(x, 60.0, x + 50.0, 110.0, class_name="person", confidence=score)],
+                frame=frame,
+            )
+            active = tracker.active_tracks()
+            assert len(active) == 1
+            ids.append(active[0]["id"])
+        assert len(set(ids)) == 1
+
+    def test_create_tracker_rejects_unknown_backend(self):
+        from core.tracking import create_tracker
+
+        with pytest.raises(ValueError, match="Unsupported tracker"):
+            create_tracker(tracker_type="unknown_tracker")

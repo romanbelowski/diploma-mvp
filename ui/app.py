@@ -58,7 +58,13 @@ if __name__ == "__main__" and not __package__:
 from core.config import Config
 from core.detection import YOLOv8Detector
 from core.system_monitor import SystemMonitor
-from core.tracking import Tracker
+from core.tracking import (
+    TRACKER_DISPLAY_NAMES,
+    TRACKER_STATUS_LABELS,
+    TRACKER_TYPES,
+    Tracker,
+    create_tracker,
+)
 from ui.theme import (
     RESOURCE_TEXT_NORMAL,
     STATE_STYLES,
@@ -128,6 +134,7 @@ class VideoThread(QThread):
         self.iou = 0.45
         self.tracking_enabled = True
         self.trajectory_length = 30
+        self._tracking_config = {"tracker": "sort"}
         self.tracker = Tracker()
         self.total_frames = 0
         self.current_frame = 0
@@ -185,12 +192,15 @@ class VideoThread(QThread):
     def configure_tracking(self, tracking_config, trajectory_length=30):
         """Build the tracker from the tracking section of the configuration."""
         with self._settings_lock:
-            self.tracker = Tracker(
-                max_age=int(tracking_config.get("max_age", 30)),
-                min_hits=int(tracking_config.get("min_hits", 3)),
-                iou_threshold=float(tracking_config.get("iou_threshold", 0.3)),
-            )
+            self._tracking_config = dict(tracking_config)
+            self.tracker = create_tracker(self._tracking_config)
             self.trajectory_length = max(1, int(trajectory_length))
+
+    def set_tracker_type(self, tracker_type: str):
+        """Switch tracking backend and reset track state."""
+        with self._settings_lock:
+            self._tracking_config = {**self._tracking_config, "tracker": tracker_type}
+            self.tracker = create_tracker(self._tracking_config, tracker_type=tracker_type)
 
     def set_thresholds(self, confidence=None, iou=None):
         """Store thresholds for the next detector call."""
@@ -214,20 +224,14 @@ class VideoThread(QThread):
         with self._settings_lock:
             self.tracker.reset()
 
-    def _track(self, detections):
+    def _track(self, detections, frame=None):
         """Update the tracker and return tracks matched in this frame."""
         with self._settings_lock:
             if not self.tracking_enabled:
                 return detections
-            self.tracker.update(detections)
-            tracks = self.tracker.active_tracks()
-            limit = self.trajectory_length
-            for track in self.tracker.tracks:
-                if len(track.trajectory) > limit:
-                    del track.trajectory[:-limit]
-            for track in tracks:
-                track["trajectory"] = track["trajectory"][-limit:]
-            return tracks
+            self.tracker.update(detections, frame=frame)
+            self.tracker.trim_trajectories(self.trajectory_length)
+            return self.tracker.active_tracks()
 
     def process_frame(self, frame):
         """Process a single frame."""
@@ -244,7 +248,7 @@ class VideoThread(QThread):
                 self.error_occurred.emit(f"Detection error: {str(e)}")
                 return
             try:
-                detections = self._track(detections)
+                detections = self._track(detections, frame=frame)
             except Exception as e:
                 logger.exception("Tracking failed")
                 self.error_occurred.emit(f"Tracking error: {str(e)}")
@@ -521,7 +525,8 @@ class MainWindow(QMainWindow):
         self.model_status_label.setObjectName("statusSegment")
         bar.addPermanentWidget(self.model_status_label)
 
-        self.tracking_status_label = QLabel("TRACK: ON")
+        tracker_label = TRACKER_STATUS_LABELS.get(self.video_thread.tracker.name, "ON")
+        self.tracking_status_label = QLabel(f"TRACK: {tracker_label}")
         self.tracking_status_label.setObjectName("statusSegment")
         bar.addPermanentWidget(self.tracking_status_label)
 
@@ -706,14 +711,24 @@ class MainWindow(QMainWindow):
 
         self.enable_tracking = QCheckBox("Tracking (T)")
         self.enable_tracking.setChecked(True)
-        self.enable_tracking.setToolTip("Enable SORT multi-object tracking (T)")
+        self.enable_tracking.setToolTip("Enable multi-object tracking (T)")
         self.enable_tracking.toggled.connect(self.on_tracking_toggled)
         overlay_layout.addWidget(self.enable_tracking, 1, 0)
+
+        self.tracker_combo = QComboBox()
+        for key in TRACKER_TYPES:
+            self.tracker_combo.addItem(TRACKER_DISPLAY_NAMES[key], key)
+        current_idx = self.tracker_combo.findData(self.video_thread.tracker.name)
+        if current_idx >= 0:
+            self.tracker_combo.setCurrentIndex(current_idx)
+        self.tracker_combo.setToolTip("Select multi-object tracking backend")
+        self.tracker_combo.currentIndexChanged.connect(self.on_tracker_changed)
+        overlay_layout.addWidget(self.tracker_combo, 1, 1)
 
         self.show_trajectory = QCheckBox("Trajectories")
         self.show_trajectory.setChecked(display["show_trajectory"])
         self.show_trajectory.setToolTip("Draw recent motion trails for tracked objects")
-        overlay_layout.addWidget(self.show_trajectory, 1, 1)
+        overlay_layout.addWidget(self.show_trajectory, 2, 0, 1, 2)
 
         overlay_group.setLayout(overlay_layout)
         settings_layout.addWidget(overlay_group)
@@ -923,14 +938,33 @@ class MainWindow(QMainWindow):
         self.iou_value.setText(f"{threshold:.2f}")
         self.video_thread.set_thresholds(iou=threshold)
 
+    def _update_tracking_status_label(self):
+        if self.enable_tracking.isChecked():
+            label = TRACKER_STATUS_LABELS.get(self.video_thread.tracker.name, "ON")
+            self.tracking_status_label.setText(f"TRACK: {label}")
+        else:
+            self.tracking_status_label.setText("TRACK: OFF")
+
     def on_tracking_toggled(self, enabled: bool):
         """Switch persistent track IDs on or off."""
         self.video_thread.set_tracking_enabled(enabled)
+        self.tracker_combo.setEnabled(enabled)
         self.show_trajectory.setEnabled(enabled)
-        self.tracking_status_label.setText("TRACK: ON" if enabled else "TRACK: OFF")
+        self._update_tracking_status_label()
         if not enabled:
             self.track_event_log.clear()
             self.event_log_list.clear()
+
+    def on_tracker_changed(self, index: int):
+        """Switch the active tracker backend and clear old track state."""
+        tracker_type = self.tracker_combo.itemData(index)
+        if not tracker_type:
+            return
+        self.video_thread.set_tracker_type(tracker_type)
+        self.config.set_tracking_config({"tracker": tracker_type})
+        self.track_event_log.clear()
+        self.event_log_list.clear()
+        self._update_tracking_status_label()
 
     def on_model_changed(self, model_name: str):
         """Show the active model even if loading the new selection failed."""

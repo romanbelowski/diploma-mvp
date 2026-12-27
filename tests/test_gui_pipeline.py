@@ -227,3 +227,32 @@ def test_tracker_resets_when_source_or_model_changes(window):
     assert window.video_thread.tracker.next_id == 2
     assert window.video_thread.switch_model("my_model")
     assert window.video_thread.tracker.next_id == 0
+
+
+def test_gui_tracker_selector_switches_backend_and_status(window):
+    assert window.tracker_combo.currentData() == "sort"
+    assert window.tracking_status_label.text() == "TRACK: SORT"
+
+    run_frames(window, 2)
+    byte_idx = window.tracker_combo.findData("bytetrack")
+    assert byte_idx >= 0
+    window.tracker_combo.setCurrentIndex(byte_idx)
+    assert window.video_thread.tracker.name == "bytetrack"
+    assert window.tracking_status_label.text() == "TRACK: BYTE"
+
+    _, dets_byte = run_frames(window, 2)[-1]
+    assert dets_byte and all("id" in det for det in dets_byte)
+
+    bot_idx = window.tracker_combo.findData("botsort")
+    assert bot_idx >= 0
+    window.tracker_combo.setCurrentIndex(bot_idx)
+    assert window.video_thread.tracker.name == "botsort"
+    assert window.tracking_status_label.text() == "TRACK: BOTSORT"
+
+    window.enable_tracking.setChecked(False)
+    assert not window.tracker_combo.isEnabled()
+    assert window.tracking_status_label.text() == "TRACK: OFF"
+
+    window.enable_tracking.setChecked(True)
+    assert window.tracker_combo.isEnabled()
+    assert window.tracking_status_label.text() == "TRACK: BOTSORT"

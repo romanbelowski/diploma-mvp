@@ -22,7 +22,7 @@ import numpy as np
 
 from core.config import Config
 from core.detection import YOLOv8Detector
-from core.tracking import Tracker
+from core.tracking import TRACKER_TYPES, TrackerProtocol, create_tracker
 from core.visualization import Visualizer
 
 logger = logging.getLogger("core.cli")
@@ -125,7 +125,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--device", default="cpu", help="Inference device: cpu, cuda, 0, ... (default: cpu)"
     )
     parser.add_argument(
-        "--track", action="store_true", help="Track objects across frames with the SORT tracker"
+        "--track",
+        action="store_true",
+        help="Track objects across frames (uses tracking.tracker from config, default: sort)",
+    )
+    parser.add_argument(
+        "--tracker",
+        choices=TRACKER_TYPES,
+        default=None,
+        help=(
+            "Tracking backend: sort, bytetrack, or botsort "
+            "(implies --track; overrides tracking.tracker from config)"
+        ),
     )
     parser.add_argument(
         "--output",
@@ -189,6 +200,17 @@ def load_settings(args: argparse.Namespace) -> dict[str, Any]:
             candidate = config_path.parent / model_path
             model_path = candidate if candidate.is_file() else PROJECT_ROOT / model_path
 
+    tracking_config = dict(config.get_tracking_config())
+    tracker_name = (
+        str(args.tracker if args.tracker is not None else tracking_config.get("tracker", "sort"))
+        .strip()
+        .lower()
+    )
+    if tracker_name not in TRACKER_TYPES:
+        allowed = ", ".join(TRACKER_TYPES)
+        raise CliError(f"Unsupported tracker {tracker_name!r}. Choose from: {allowed}")
+    tracking_config["tracker"] = tracker_name
+
     settings = {
         "config_path": str(config_path) if config_path.is_file() else None,
         "model": model_path,
@@ -196,7 +218,9 @@ def load_settings(args: argparse.Namespace) -> dict[str, Any]:
         "iou": float(args.iou if args.iou is not None else config.get_iou_threshold()),
         "imgsz": int(args.imgsz if args.imgsz is not None else config.get_imgsz()),
         "device": args.device,
-        "tracking": config.get_tracking_config(),
+        "tracking": tracking_config,
+        "tracker": tracker_name,
+        "tracking_enabled": bool(args.track or args.tracker is not None),
         "visualization": config.get_visualization_config(),
     }
 
@@ -223,12 +247,10 @@ def _build_visualizer(vis_config: dict[str, Any]) -> Visualizer:
     return visualizer
 
 
-def _build_tracker(tracking_config: dict[str, Any]) -> Tracker:
-    return Tracker(
-        max_age=int(tracking_config.get("max_age", 30)),
-        min_hits=int(tracking_config.get("min_hits", 3)),
-        iou_threshold=float(tracking_config.get("iou_threshold", 0.3)),
-    )
+def _build_tracker(
+    tracking_config: dict[str, Any], *, tracker_type: str | None = None
+) -> TrackerProtocol:
+    return create_tracker(tracking_config, tracker_type=tracker_type)
 
 
 def _iter_frames(
@@ -314,6 +336,7 @@ def run(args: argparse.Namespace) -> int:
         )
 
     logger.info("Source: %s (%s)", source.label, source.kind)
+    tracking_enabled = bool(settings["tracking_enabled"])
     logger.info(
         "Model: %s | device=%s imgsz=%d conf=%.2f iou=%.2f track=%s",
         settings["model"],
@@ -321,7 +344,7 @@ def run(args: argparse.Namespace) -> int:
         settings["imgsz"],
         settings["conf"],
         settings["iou"],
-        args.track,
+        settings["tracker"] if tracking_enabled else False,
     )
 
     detector = YOLOv8Detector(
@@ -331,7 +354,11 @@ def run(args: argparse.Namespace) -> int:
         raise CliError(f"Could not load model: {settings['model']}", EXIT_RUNTIME_ERROR)
     class_names = [str(name) for name in detector.classes.values()]
 
-    tracker = _build_tracker(settings["tracking"]) if args.track else None
+    tracker = (
+        _build_tracker(settings["tracking"], tracker_type=settings["tracker"])
+        if tracking_enabled
+        else None
+    )
     trajectory_limit = max(1, int(settings["visualization"].get("trajectory_length", 30)))
     visualizer = _build_visualizer(settings["visualization"]) if save_media else None
 
@@ -354,12 +381,10 @@ def run(args: argparse.Namespace) -> int:
                 frame, conf=settings["conf"], iou=settings["iou"], imgsz=settings["imgsz"]
             )
             if tracker is not None:
-                tracker.update(detections)
+                tracker.update(detections, frame=frame)
                 # Same rule as the desktop app: show every track matched in this frame.
+                tracker.trim_trajectories(trajectory_limit)
                 results = tracker.active_tracks()
-                for track in tracker.tracks:
-                    if len(track.trajectory) > trajectory_limit:
-                        del track.trajectory[:-trajectory_limit]
             else:
                 results = detections
 
@@ -450,7 +475,8 @@ def run(args: argparse.Namespace) -> int:
                 "iou": settings["iou"],
                 "imgsz": settings["imgsz"],
                 "device": settings["device"],
-                "tracking": bool(args.track),
+                "tracking": tracking_enabled,
+                "tracker": tracker.name if tracker is not None else None,
             },
             "classes": class_names,
             "frames": frames_json,

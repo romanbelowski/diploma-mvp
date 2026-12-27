@@ -36,7 +36,7 @@ class Config:
                 "iou_threshold": 0.45,
                 "imgsz": 640,
             },
-            "tracking": {"max_age": 30, "min_hits": 3, "iou_threshold": 0.3},
+            "tracking": {"tracker": "sort", "max_age": 30, "min_hits": 3, "iou_threshold": 0.3},
             "visualization": {
                 "show_confidence": True,
                 "show_trajectory": True,

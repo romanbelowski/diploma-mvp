@@ -351,3 +351,68 @@ def test_real_model_on_synthetic_frame():
     detections = detector.detect(frame, conf=0.25, iou=0.45, imgsz=640)
     assert isinstance(detections, list)
     assert sorted(detector.classes.values()) == ["car", "ifv", "person", "tank"]
+
+
+@pytest.mark.parametrize("backend", ["sort", "bytetrack", "botsort"])
+def test_cli_tracker_flag_implies_tracking_and_records_backend(tmp_path, fake_detector, backend):
+    video = make_video(tmp_path / "clip.mp4", frames=4)
+    out = tmp_path / "out"
+    json_out = out / "detections.json"
+
+    code = cli.main(
+        [
+            str(video),
+            "--tracker",
+            backend,
+            "--no-save",
+            "--save-json",
+            str(json_out),
+            "-q",
+        ]
+    )
+    assert code == cli.EXIT_OK
+    data = json.loads(json_out.read_text(encoding="utf-8"))
+    assert data["settings"]["tracking"] is True
+    assert data["settings"]["tracker"] == backend
+    assert data["summary"]["frames"] == 4
+    assert "unique_tracks" in data["summary"]
+    assert all("track_id" in d for frame in data["frames"] for d in frame["detections"])
+
+
+def test_cli_uses_tracker_from_config_file(tmp_path, fake_detector):
+    cfg = tmp_path / "custom.yaml"
+    cfg.write_text(
+        "model:\n  path: models/my_model.pt\ntracking:\n  tracker: bytetrack\n",
+        encoding="utf-8",
+    )
+    video = make_video(tmp_path / "clip.mp4", frames=3)
+    json_out = tmp_path / "out.json"
+
+    code = cli.main(
+        [
+            str(video),
+            "--config",
+            str(cfg),
+            "--track",
+            "--no-save",
+            "--save-json",
+            str(json_out),
+            "-q",
+        ]
+    )
+    assert code == cli.EXIT_OK
+    data = json.loads(json_out.read_text(encoding="utf-8"))
+    assert data["settings"]["tracking"] is True
+    assert data["settings"]["tracker"] == "bytetrack"
+
+
+def test_cli_rejects_invalid_tracker_in_config(tmp_path, fake_detector, caplog):
+    cfg = tmp_path / "bad.yaml"
+    cfg.write_text(
+        "model:\n  path: models/my_model.pt\ntracking:\n  tracker: bogus\n",
+        encoding="utf-8",
+    )
+    image = make_image(tmp_path / "frame.jpg")
+    code = cli.main([str(image), "--config", str(cfg), "--no-save"])
+    assert code == cli.EXIT_USAGE_ERROR
+    assert "Unsupported tracker" in caplog.text
