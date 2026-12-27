@@ -222,6 +222,17 @@ python scripts/train.py --data data.yaml --device 0
 python scripts/evaluate.py --model models/my_model.pt --data data.yaml --imgsz 640
 ```
 
+### Reproducibility check
+
+I repeated the Kaggle v2 training with `scripts/train.py` on a Kaggle Tesla T4 GPU (ultralytics 8.4.262, the same dataset and the same seed 42). The repeated run stopped at epoch 81, the same epoch as the original run. I then evaluated the new checkpoint on the VisDrone external set.
+
+| Evaluation set | Inference image size | Original Kaggle v2, mAP50 | Repeated run, mAP50 |
+| --- | --- | --- | --- |
+| Clean validation split | 640 px | 0.474 | 0.474 |
+| Clean validation split | 1024 px | 0.432 | 0.432 |
+| VisDrone external set | 640 px | 0.688 | 0.688 |
+| VisDrone external set | 1024 px | 0.794 | 0.794 |
+
 ## Requirements
 
 - Python 3.11 or later.
