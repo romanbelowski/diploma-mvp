@@ -5,9 +5,9 @@ Test runner script to run all unit tests for the object detection system.
 
 import os
 import sys
-import pytest
 from pathlib import Path
-import site
+
+import pytest
 
 # Add parent directory to path so we can import modules
 sys.path.insert(0, str(Path(__file__).parent.parent))

@@ -3,18 +3,19 @@ Data pipeline module for video capture and frame processing.
 Handles video source management and frame iteration.
 """
 
+import logging
+import os
+from collections.abc import Iterator
+
 import cv2
 import numpy as np
-import logging
-from typing import Iterator, Optional, Union, Tuple, Any
-import os
 
 logger = logging.getLogger(__name__)
 
 class VideoSource:
     """Handles video source (camera or file) and frame iteration"""
     
-    def __init__(self, source: Union[str, int] = 0):
+    def __init__(self, source: str | int = 0):
         """
         Initialize video source
         
@@ -22,10 +23,10 @@ class VideoSource:
             source: Video source (camera index or file path)
         """
         self.source = source
-        self.cap = None
+        self.cap: cv2.VideoCapture | None = None
         self.total_frames = 0
         self.current_frame = 0
-        self.fps = 0
+        self.fps: float = 0.0
         self.frame_count = 0
         self.start_time = 0
         
@@ -33,6 +34,7 @@ class VideoSource:
         """Open video source"""
         try:
             # Try to convert source to number (for camera index)
+            source: int | str
             try:
                 source = int(self.source)
             except ValueError:
@@ -65,7 +67,7 @@ class VideoSource:
             self.cap.release()
             self.cap = None
             
-    def read(self) -> Tuple[bool, Optional[np.ndarray]]:
+    def read(self) -> tuple[bool, np.ndarray | None]:
         """
         Read next frame
         
@@ -119,7 +121,7 @@ class VideoSource:
             return True
         return False
         
-    def get_frame(self) -> Optional[np.ndarray]:
+    def get_frame(self) -> np.ndarray | None:
         """
         Get current frame without advancing
         
@@ -160,6 +162,6 @@ class VideoSource:
     def __next__(self) -> np.ndarray:
         """Get next frame"""
         ret, frame = self.read()
-        if not ret:
+        if not ret or frame is None:
             raise StopIteration
         return frame 

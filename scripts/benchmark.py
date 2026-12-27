@@ -9,7 +9,6 @@ import pstats
 import sys
 import time
 from pathlib import Path
-from typing import List, Optional
 
 import cv2
 import numpy as np
@@ -23,12 +22,12 @@ from core.tracking import Tracker
 from core.visualization import Visualizer
 
 
-def load_frames(video_path: Optional[str], count: int, width: int, height: int) -> List[np.ndarray]:
+def load_frames(video_path: str | None, count: int, width: int, height: int) -> list[np.ndarray]:
     if video_path:
         cap = cv2.VideoCapture(video_path)
         if not cap.isOpened():
             raise RuntimeError(f"Could not open video: {video_path}")
-        frames: List[np.ndarray] = []
+        frames: list[np.ndarray] = []
         while len(frames) < count:
             ret, frame = cap.read()
             if not ret:
@@ -44,7 +43,7 @@ def load_frames(video_path: Optional[str], count: int, width: int, height: int) 
     return [base.copy() for _ in range(count)]
 
 
-def benchmark_detect_only(detector: YOLOv8Detector, frames: List[np.ndarray], conf: float, iou: float) -> float:
+def benchmark_detect_only(detector: YOLOv8Detector, frames: list[np.ndarray], conf: float, iou: float) -> float:
     detector.detect(frames[0], conf=conf, iou=iou)  # warm-up
     t0 = time.perf_counter()
     for frame in frames:
@@ -55,7 +54,7 @@ def benchmark_detect_only(detector: YOLOv8Detector, frames: List[np.ndarray], co
 
 def benchmark_full_pipeline(
     detector: YOLOv8Detector,
-    frames: List[np.ndarray],
+    frames: list[np.ndarray],
     conf: float,
     iou: float,
     draw_copy: bool = True,

@@ -2,17 +2,17 @@
 Pytest configuration file with shared fixtures.
 """
 
-import pytest
-import numpy as np
-import os
 import sys
 import warnings
 from pathlib import Path
 
+import pytest
+
 # Add parent directory to path so we can import modules
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from tests.test_utils import create_test_image, create_mock_detection, create_mock_track
+from tests.test_utils import create_mock_detection, create_mock_track, create_test_image
+
 
 # Check if running in a virtual environment
 def is_in_virtualenv():
@@ -28,7 +28,8 @@ if not is_in_virtualenv():
         "Tests are not running in a virtual environment! "
         "This may cause dependency conflicts. "
         "Please activate the project's virtual environment before running tests.",
-        UserWarning
+        UserWarning,
+        stacklevel=2,
     )
 
 @pytest.fixture

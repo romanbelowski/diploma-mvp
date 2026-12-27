@@ -12,9 +12,10 @@ import logging
 import sys
 import time
 from collections import Counter
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Any
 
 import cv2
 import numpy as np
@@ -78,7 +79,7 @@ def detect_source_type(source: str) -> Source:
     )
 
 
-def list_images(folder: Path) -> List[Path]:
+def list_images(folder: Path) -> list[Path]:
     """Return image files directly inside ``folder``, sorted by name."""
     return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS)
 
@@ -129,7 +130,7 @@ def _resolve_source_arg(args: argparse.Namespace) -> str:
     return source
 
 
-def load_settings(args: argparse.Namespace) -> Dict[str, Any]:
+def load_settings(args: argparse.Namespace) -> dict[str, Any]:
     """Merge config.yaml defaults with CLI overrides (CLI wins)."""
     if args.config is not None:
         config_path = Path(args.config).expanduser()
@@ -176,17 +177,19 @@ def load_settings(args: argparse.Namespace) -> Dict[str, Any]:
     return settings
 
 
-def _build_visualizer(vis_config: Dict[str, Any]) -> Visualizer:
+def _build_visualizer(vis_config: dict[str, Any]) -> Visualizer:
     visualizer = Visualizer()
     colors = vis_config.get("colors") or {}
-    visualizer.set_class_colors({name: tuple(int(c) for c in color) for name, color in colors.items()})
+    visualizer.set_class_colors(
+        {name: (int(color[0]), int(color[1]), int(color[2])) for name, color in colors.items()}
+    )
     visualizer.show_confidence = bool(vis_config.get("show_confidence", True))
     visualizer.show_trajectory = bool(vis_config.get("show_trajectory", True))
     visualizer.trajectory_length = max(1, int(vis_config.get("trajectory_length", 30)))
     return visualizer
 
 
-def _build_tracker(tracking_config: Dict[str, Any]) -> Tracker:
+def _build_tracker(tracking_config: dict[str, Any]) -> Tracker:
     return Tracker(
         max_age=int(tracking_config.get("max_age", 30)),
         min_hits=int(tracking_config.get("min_hits", 3)),
@@ -195,8 +198,8 @@ def _build_tracker(tracking_config: Dict[str, Any]) -> Tracker:
 
 
 def _iter_frames(
-    source: Source, max_frames: Optional[int]
-) -> Iterator[Tuple[int, Optional[Path], np.ndarray, float]]:
+    source: Source, max_frames: int | None
+) -> Iterator[tuple[int, Path | None, np.ndarray, float]]:
     """Yield (index, path or None, frame, fps hint) for any source kind."""
     if source.kind == "image":
         frame = cv2.imread(str(source.value))
@@ -238,12 +241,12 @@ def _iter_frames(
         capture.release()
 
 
-def _round_box(bbox: Sequence[float]) -> List[float]:
+def _round_box(bbox: Sequence[float]) -> list[float]:
     return [round(float(v), 2) for v in bbox]
 
 
-def _record(det: Dict[str, Any], tracked: bool) -> Dict[str, Any]:
-    item: Dict[str, Any] = {
+def _record(det: dict[str, Any], tracked: bool) -> dict[str, Any]:
+    item: dict[str, Any] = {
         "class_name": det["class_name"],
         "confidence": round(float(det["confidence"]), 4) if det.get("confidence") is not None else None,
         "bbox": _round_box(det["bbox"]),
@@ -265,7 +268,7 @@ def run(args: argparse.Namespace) -> int:
     settings = load_settings(args)
     output_dir = Path(args.output).expanduser()
     save_media = not args.no_save
-    json_path: Optional[Path] = None
+    json_path: Path | None = None
     if args.save_json is not None:
         json_path = Path(args.save_json).expanduser() if args.save_json else output_dir / "detections.json"
 
@@ -287,12 +290,12 @@ def run(args: argparse.Namespace) -> int:
     if save_media or json_path is not None:
         output_dir.mkdir(parents=True, exist_ok=True)
 
-    writer: Optional[cv2.VideoWriter] = None
-    video_path: Optional[Path] = None
-    frames_json: List[Dict[str, Any]] = []
+    writer: cv2.VideoWriter | None = None
+    video_path: Path | None = None
+    frames_json: list[dict[str, Any]] = []
     per_class_total: Counter = Counter()
-    unique_tracks: Dict[str, set] = {}
-    written_files: List[str] = []
+    unique_tracks: dict[str, set] = {}
+    written_files: list[str] = []
     processed = 0
     started = time.perf_counter()
     interrupted = False
@@ -317,21 +320,21 @@ def run(args: argparse.Namespace) -> int:
                     unique_tracks.setdefault(item["class_name"], set()).add(int(item["id"]))
 
             if json_path is not None:
-                entry: Dict[str, Any] = {"frame": index}
+                entry: dict[str, Any] = {"frame": index}
                 if path is not None:
                     entry["file"] = path.name
                 entry["detections"] = [_record(item, tracker is not None) for item in results]
                 entry["counts"] = {name: counts.get(name, 0) for name in class_names}
                 frames_json.append(entry)
 
-            if save_media:
+            if save_media and visualizer is not None:
                 annotated = frame.copy()
                 if tracker is not None:
                     visualizer.draw_tracks(annotated, results)
                 else:
                     visualizer.draw_detections(annotated, results)
 
-                if source.kind in ("image", "folder"):
+                if source.kind in ("image", "folder") and path is not None:
                     target = output_dir / f"{path.stem}_detected{path.suffix.lower()}"
                     if not cv2.imwrite(str(target), annotated):
                         raise CliError(f"Could not write image: {target}", EXIT_RUNTIME_ERROR)
@@ -343,7 +346,7 @@ def run(args: argparse.Namespace) -> int:
                         height, width = annotated.shape[:2]
                         out_fps = fps_hint if fps_hint and fps_hint > 0 else 25.0
                         writer = cv2.VideoWriter(
-                            str(video_path), cv2.VideoWriter_fourcc(*"mp4v"), out_fps, (width, height)
+                            str(video_path), cv2.VideoWriter.fourcc(*"mp4v"), out_fps, (width, height)
                         )
                         if not writer.isOpened():
                             raise CliError(f"Could not open video writer: {video_path}", EXIT_RUNTIME_ERROR)
@@ -365,7 +368,7 @@ def run(args: argparse.Namespace) -> int:
     if video_path is not None:
         written_files.append(str(video_path))
 
-    summary: Dict[str, Any] = {
+    summary: dict[str, Any] = {
         "frames": processed,
         "detections": int(sum(per_class_total.values())),
         "per_class": {name: int(per_class_total.get(name, 0)) for name in class_names},
@@ -413,7 +416,7 @@ def run(args: argparse.Namespace) -> int:
     return EXIT_INTERRUPTED if interrupted else EXIT_OK
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     logging.basicConfig(

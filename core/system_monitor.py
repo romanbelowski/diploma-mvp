@@ -3,7 +3,6 @@ System monitoring module for tracking CPU, RAM, and GPU usage.
 """
 
 import logging
-from typing import Dict
 
 import psutil
 
@@ -60,7 +59,7 @@ class SystemMonitor:
             logger.debug("Cannot read GPU memory usage", exc_info=True)
         return 0.0
         
-    def get_all_metrics(self) -> Dict[str, float]:
+    def get_all_metrics(self) -> dict[str, float]:
         """Get all system metrics"""
         return {
             'cpu': self.get_cpu_usage(),

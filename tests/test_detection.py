@@ -1,9 +1,7 @@
 """Unit and real-model integration tests for the YOLOv8 detector."""
 
-from pathlib import Path
 from unittest.mock import patch
 
-import cv2
 import numpy as np
 import pytest
 

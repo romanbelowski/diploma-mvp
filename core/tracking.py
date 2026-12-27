@@ -4,7 +4,7 @@ Handles object tracking across frames and trajectory management.
 """
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 from filterpy.kalman import KalmanFilter
@@ -21,8 +21,8 @@ class Track:
     age: int = 0
     hits: int = 0
     time_since_update: int = 0
-    trajectory: List[Tuple[float, float]] = field(default_factory=list)
-    confidence: Optional[float] = None
+    trajectory: list[tuple[float, float]] = field(default_factory=list)
+    confidence: float | None = None
 
 
 class Tracker:
@@ -32,11 +32,11 @@ class Tracker:
         self.max_age = max_age
         self.min_hits = min_hits
         self.iou_threshold = iou_threshold
-        self.tracks: List[Track] = []
+        self.tracks: list[Track] = []
         self.frame_count = 0
         self.next_id = 0
 
-    def _create_kalman_filter(self, bbox: Tuple[float, float, float, float]) -> KalmanFilter:
+    def _create_kalman_filter(self, bbox: tuple[float, float, float, float]) -> KalmanFilter:
         """Create a constant-velocity Kalman filter for a new track."""
         kf = KalmanFilter(dim_x=7, dim_z=4)  # State: [x, y, s, r, x', y', s']
         dt = 1.0
@@ -64,7 +64,7 @@ class Tracker:
         kf.x[:4] = self._convert_bbox_to_z(bbox)
         return kf
 
-    def _convert_bbox_to_z(self, bbox: Tuple[float, float, float, float]) -> np.ndarray:
+    def _convert_bbox_to_z(self, bbox: tuple[float, float, float, float]) -> np.ndarray:
         """Convert [x1, y1, x2, y2] bounding box to measurement vector [x, y, s, r]."""
         w = bbox[2] - bbox[0]
         h = bbox[3] - bbox[1]
@@ -74,7 +74,7 @@ class Tracker:
         r = w / float(h)
         return np.array([x, y, s, r], dtype=float).reshape((4, 1))
 
-    def _convert_x_to_bbox(self, x: np.ndarray) -> Tuple[float, float, float, float]:
+    def _convert_x_to_bbox(self, x: np.ndarray) -> tuple[float, float, float, float]:
         """Convert Kalman state vector to [x1, y1, x2, y2] bounding box."""
         flat = np.asarray(x, dtype=float).reshape(-1)
         scale = max(float(flat[2]), 1e-6)
@@ -89,7 +89,7 @@ class Tracker:
         )
 
     @staticmethod
-    def _center(state: np.ndarray) -> Tuple[float, float]:
+    def _center(state: np.ndarray) -> tuple[float, float]:
         """Return the box centre stored in a Kalman state as plain floats."""
         flat = np.asarray(state, dtype=float).reshape(-1)
         return (float(flat[0]), float(flat[1]))
@@ -100,11 +100,11 @@ class Tracker:
         self.frame_count = 0
         self.next_id = 0
 
-    def active_tracks(self) -> List[Dict[str, Any]]:
+    def active_tracks(self) -> list[dict[str, Any]]:
         """Return every track matched in the latest update, including unconfirmed ones."""
         return [self._as_dict(t) for t in self.tracks if t.time_since_update == 0]
 
-    def _as_dict(self, track: Track) -> Dict[str, Any]:
+    def _as_dict(self, track: Track) -> dict[str, Any]:
         return {
             "id": track.id,
             "bbox": self._convert_x_to_bbox(track.kalman.x),
@@ -115,8 +115,8 @@ class Tracker:
 
     @staticmethod
     def _iou(
-        bbox1: Tuple[float, float, float, float],
-        bbox2: Tuple[float, float, float, float],
+        bbox1: tuple[float, float, float, float],
+        bbox2: tuple[float, float, float, float],
     ) -> float:
         """Calculate Intersection over Union between two bounding boxes."""
         x1 = max(bbox1[0], bbox2[0])
@@ -147,11 +147,11 @@ class Tracker:
         union = area_d[:, None] + area_t[None, :] - inter
         return np.where(union > 0.0, inter / union, 0.0)
 
-    def update(self, detections: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def update(self, detections: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Update tracks with new detections and return confirmed tracks."""
         self.frame_count += 1
 
-        trks: List[Tuple[float, float, float, float]] = []
+        trks: list[tuple[float, float, float, float]] = []
         for t in self.tracks:
             if (t.kalman.x[2, 0] + t.kalman.x[6, 0]) <= 0.0:
                 t.kalman.x[6, 0] = 0.0
@@ -192,10 +192,10 @@ class Tracker:
 
     def _associate_detections_to_tracks(
         self,
-        detections: List[Dict[str, Any]],
-        trks: List[Tuple[float, float, float, float]],
+        detections: list[dict[str, Any]],
+        trks: list[tuple[float, float, float, float]],
         iou_threshold: float,
-    ) -> Tuple[np.ndarray, List[int], List[int]]:
+    ) -> tuple[np.ndarray, list[int], list[int]]:
         """Associate detections to tracks using vectorized IoU and Hungarian assignment."""
         if len(trks) == 0:
             return np.empty((0, 2), dtype=int), list(range(len(detections))), []
@@ -213,8 +213,8 @@ class Tracker:
         unmatched_detections = [d for d in range(len(detections)) if d not in matched_det_set]
         unmatched_tracks = [t for t in range(len(trks)) if t not in matched_trk_set]
 
-        matches: List[Tuple[int, int]] = []
-        for d_idx, t_idx in zip(row_ind.tolist(), col_ind.tolist()):
+        matches: list[tuple[int, int]] = []
+        for d_idx, t_idx in zip(row_ind.tolist(), col_ind.tolist(), strict=True):
             if iou_matrix[d_idx, t_idx] < iou_threshold:
                 unmatched_detections.append(d_idx)
                 unmatched_tracks.append(t_idx)

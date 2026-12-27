@@ -2,15 +2,15 @@
 Unit tests for the data pipeline module.
 """
 
-import pytest
-import numpy as np
+from unittest.mock import MagicMock, patch
+
 import cv2
-from unittest.mock import patch, MagicMock
-import os
-from pathlib import Path
+import numpy as np
+import pytest
 
 from core.data_pipeline import VideoSource
-from tests.test_utils import create_test_image, create_test_resources_dir
+from tests.test_utils import create_test_image
+
 
 class TestVideoSource:
     """Tests for the VideoSource class"""
@@ -53,7 +53,7 @@ class TestVideoSource:
         result = source.open()
         
         # Check results
-        assert result == True
+        assert result is True
         assert source.cap is not None
         mock_video_capture.assert_called_once_with(0)
         assert source.total_frames == 0  # Camera has no frame count
@@ -69,7 +69,7 @@ class TestVideoSource:
         result = source.open()
         
         # Check results
-        assert result == True
+        assert result is True
         assert source.cap is not None
         mock_video_capture.assert_called_once_with('test_video.mp4')
         assert source.total_frames == 100  # From mock CAP_PROP_FRAME_COUNT
@@ -87,7 +87,7 @@ class TestVideoSource:
         result = source.open()
         
         # Check results
-        assert result == False
+        assert result is False
     
     @patch('cv2.VideoCapture')
     def test_close(self, mock_video_capture, mock_cap):
@@ -120,7 +120,7 @@ class TestVideoSource:
         ret, frame = source.read()
         
         # Check results
-        assert ret == True
+        assert ret is True
         assert np.array_equal(frame, test_frame)
         assert source.current_frame == 1
         assert source.frame_count == 1
@@ -132,7 +132,7 @@ class TestVideoSource:
         ret, frame = source.read()
         
         # Should return False and None
-        assert ret == False
+        assert ret is False
         assert frame is None
     
     @patch('cv2.VideoCapture')
@@ -154,7 +154,7 @@ class TestVideoSource:
         
         # For a file, should rewind and try again
         mock_cap.set.assert_called_once_with(cv2.CAP_PROP_POS_FRAMES, 0)
-        assert ret == True
+        assert ret is True
         assert frame is not None
     
     @patch('cv2.VideoCapture')
@@ -169,7 +169,7 @@ class TestVideoSource:
         result = source.seek(50)
         
         # Check results
-        assert result == True
+        assert result is True
         mock_cap.set.assert_called_with(cv2.CAP_PROP_POS_FRAMES, 50)
         assert source.current_frame == 50
     
@@ -185,7 +185,7 @@ class TestVideoSource:
         result = source.seek(200)  # Beyond total_frames
         
         # Check results
-        assert result == False
+        assert result is False
         
     @patch('cv2.VideoCapture')
     def test_get_frame(self, mock_video_capture, mock_cap):

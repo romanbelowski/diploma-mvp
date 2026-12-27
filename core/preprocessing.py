@@ -2,14 +2,15 @@
 Image preprocessing module for frame normalization and augmentation.
 """
 
+
 import cv2
 import numpy as np
-from typing import Tuple, Optional
+
 
 class Preprocessor:
     """Image preprocessor for detection pipeline"""
     
-    def __init__(self, target_size: Tuple[int, int] = (640, 640)):
+    def __init__(self, target_size: tuple[int, int] = (640, 640)):
         """Initialize preprocessor
         
         Args:
@@ -17,7 +18,7 @@ class Preprocessor:
         """
         self.target_size = target_size
         
-    def preprocess(self, frame: np.ndarray) -> Tuple[np.ndarray, float]:
+    def preprocess(self, frame: np.ndarray) -> tuple[np.ndarray, float]:
         """Preprocess frame for detection
         
         Args:
@@ -48,7 +49,7 @@ class Preprocessor:
     def postprocess(self, 
                    detections: list,
                    scale: float,
-                   original_shape: Tuple[int, int]) -> list:
+                   original_shape: tuple[int, int]) -> list:
         """Convert detections back to original image coordinates
         
         Args:

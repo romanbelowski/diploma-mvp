@@ -4,9 +4,9 @@ Main application module that integrates all components.
 
 import argparse
 import logging
-import threading
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -15,9 +15,24 @@ import numpy as np
 from PyQt6.QtCore import QSignalBlocker, Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QIcon, QImage, QPixmap
 from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDockWidget, QFileDialog, QGridLayout,
-    QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMainWindow, QMessageBox,
-    QProgressBar, QSlider, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDockWidget,
+    QFileDialog,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QProgressBar,
+    QSlider,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -357,7 +372,7 @@ class MainWindow(QMainWindow):
 
         # Reset class counts
         self.class_counts = {}
-        for cls_name in self.class_checkboxes.keys():
+        for cls_name in self.class_checkboxes:
             self.class_counts[cls_name] = 0
 
         # Draw detections on frame
@@ -373,9 +388,7 @@ class MainWindow(QMainWindow):
                 logger.debug("Detection: class=%s, bbox=%s", cls_name, bbox)
                 
                 # Handle different bbox formats
-                if isinstance(bbox, tuple) and len(bbox) == 4:
-                    x1, y1, x2, y2 = bbox
-                elif isinstance(bbox, list) and len(bbox) == 4:
+                if isinstance(bbox, tuple) and len(bbox) == 4 or isinstance(bbox, list) and len(bbox) == 4:
                     x1, y1, x2, y2 = bbox
                 else:
                     logger.warning("Expected a four-value bounding box, got %s", type(bbox).__name__)
@@ -388,7 +401,7 @@ class MainWindow(QMainWindow):
                 trajectory = det.get('trajectory') or []
                 if self.show_trajectory.isChecked() and len(trajectory) > 1:
                     points = [(int(px), int(py)) for px, py in trajectory]
-                    for start, end in zip(points, points[1:]):
+                    for start, end in zip(points, points[1:], strict=False):
                         cv2.line(frame, start, end, color, 2)
 
                 # Convert coordinates to integers

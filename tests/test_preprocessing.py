@@ -4,7 +4,6 @@ import numpy as np
 import pytest
 
 from core.preprocessing import Preprocessor
-from tests.test_utils import create_test_image
 
 
 class TestPreprocessor:

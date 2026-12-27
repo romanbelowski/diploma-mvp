@@ -1,6 +1,7 @@
 """Behavioral multi-frame tests for the SORT-style Kalman tracker."""
 
 import math
+
 import numpy as np
 import pytest
 

@@ -3,9 +3,11 @@ Visualization module for drawing detections, tracks, and trajectories.
 Handles all visual elements and overlays for the video feed.
 """
 
+from typing import Any
+
 import cv2
 import numpy as np
-from typing import List, Dict, Any, Tuple, Optional
+
 
 class Visualizer:
     """Handles visualization of detections and tracks"""
@@ -25,13 +27,13 @@ class Visualizer:
         self.show_trajectory = True
         self.trajectory_length = 30  # Number of points to show in trajectory
         
-    def set_class_colors(self, colors: Dict[str, Tuple[int, int, int]]):
+    def set_class_colors(self, colors: dict[str, tuple[int, int, int]]):
         """Update colors for different classes"""
         self.colors.update(colors)
         
     def draw_detections(self, frame: np.ndarray, 
-                       detections: List[Dict[str, Any]],
-                       enabled_classes: Optional[List[str]] = None) -> np.ndarray:
+                       detections: list[dict[str, Any]],
+                       enabled_classes: list[str] | None = None) -> np.ndarray:
         """
         Draw detection bounding boxes and labels
         
@@ -76,8 +78,8 @@ class Visualizer:
         return frame
         
     def draw_tracks(self, frame: np.ndarray,
-                   tracks: List[Dict[str, Any]],
-                   enabled_classes: Optional[List[str]] = None) -> np.ndarray:
+                   tracks: list[dict[str, Any]],
+                   enabled_classes: list[str] | None = None) -> np.ndarray:
         """
         Draw tracks with trajectories
         
@@ -130,7 +132,7 @@ class Visualizer:
         return frame
         
     def draw_stats(self, frame: np.ndarray,
-                  stats: Dict[str, int]) -> np.ndarray:
+                  stats: dict[str, int]) -> np.ndarray:
         """
         Draw statistics overlay
         

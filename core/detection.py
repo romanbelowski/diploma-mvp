@@ -5,7 +5,7 @@ Handles model loading, inference, and detection processing.
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 import numpy as np
 import torch
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 class YOLOv8Detector:
     """YOLOv8 object detector."""
 
-    def __init__(self, model_path: str, imgsz: int = 640, device: Optional[str] = None):
+    def __init__(self, model_path: str, imgsz: int = 640, device: str | None = None):
         """Initialize detector and load model weights.
 
         Args:
@@ -29,8 +29,8 @@ class YOLOv8Detector:
         self.model_path = model_path
         self.imgsz = int(imgsz)
         self.device = device
-        self.model: Optional[YOLO] = None
-        self.classes: Dict[int, str] = {}
+        self.model: YOLO | None = None
+        self.classes: dict[int, str] = {}
         self.use_half: bool = False
         self.load_model()
 
@@ -52,7 +52,7 @@ class YOLOv8Detector:
             logger.error("Error loading model %s: %s", self.model_path, e)
             return False
 
-    def warmup(self, imgsz: Optional[int] = None) -> None:
+    def warmup(self, imgsz: int | None = None) -> None:
         """Run one dummy inference pass to initialize backend kernels."""
         if self.model is None:
             return
@@ -63,16 +63,16 @@ class YOLOv8Detector:
     def detect(
         self,
         frame: np.ndarray,
-        conf: Optional[float] = None,
-        iou: Optional[float] = None,
-        imgsz: Optional[int] = None,
-    ) -> List[Dict[str, Any]]:
+        conf: float | None = None,
+        iou: float | None = None,
+        imgsz: int | None = None,
+    ) -> list[dict[str, Any]]:
         """Perform object detection on a single BGR frame."""
         if self.model is None:
             return []
 
         try:
-            options: Dict[str, Any] = {
+            options: dict[str, Any] = {
                 "verbose": False,
                 "imgsz": int(imgsz if imgsz is not None else self.imgsz),
             }
@@ -86,13 +86,17 @@ class YOLOv8Detector:
                 options["iou"] = float(iou)
 
             with torch.inference_mode():
-                results = self.model(frame, **options)[0]
+                raw_results = self.model(frame, **options)
 
-            boxes_data = results.boxes.data
-            if len(boxes_data) == 0:
+            first: Any = (
+                raw_results[0] if isinstance(raw_results, list) else next(iter(raw_results))
+            )
+            boxes = first.boxes
+            if boxes is None or len(boxes.data) == 0:
                 return []
+            boxes_data = boxes.data
 
-            detections: List[Dict[str, Any]] = []
+            detections: list[dict[str, Any]] = []
             for x1, y1, x2, y2, score, cls in boxes_data.tolist():
                 cls_id = int(cls)
                 detections.append({
@@ -127,7 +131,7 @@ class YOLOv8Detector:
             return False
 
     @staticmethod
-    def get_available_models(models_dir: Path = Path("models")) -> List[str]:
+    def get_available_models(models_dir: Path = Path("models")) -> list[str]:
         """Get sorted list of available .pt model stems."""
         if not models_dir.exists():
             return []

@@ -4,7 +4,7 @@ Handles loading and saving configuration, model paths, and default settings.
 """
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any
 
 import yaml
 
@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 class Config:
     """Configuration manager"""
     
-    def __init__(self, config_path: Optional[str] = None):
+    def __init__(self, config_path: str | None = None):
         """
         Initialize configuration
         
@@ -27,7 +27,7 @@ class Config:
         if config_path:
             self.load_config(config_path)
             
-    def _load_default_config(self) -> Dict[str, Any]:
+    def _load_default_config(self) -> dict[str, Any]:
         """Load default configuration"""
         return {
             'model': {
@@ -71,7 +71,7 @@ class Config:
             Success status
         """
         try:
-            with open(config_path, 'r', encoding='utf-8') as f:
+            with open(config_path, encoding='utf-8') as f:
                 loaded_config = yaml.safe_load(f)
                 
             if not isinstance(loaded_config, dict):
@@ -84,7 +84,7 @@ class Config:
             logger.error("Error loading configuration %s: %s", config_path, exc)
             return False
             
-    def save_config(self, config_path: Optional[str] = None) -> bool:
+    def save_config(self, config_path: str | None = None) -> bool:
         """
         Save configuration to file
         
@@ -109,7 +109,7 @@ class Config:
             logger.error("Error saving configuration %s: %s", config_path, exc)
             return False
             
-    def _update_config(self, target: Dict[str, Any], source: Dict[str, Any]):
+    def _update_config(self, target: dict[str, Any], source: dict[str, Any]):
         """Recursively update configuration dictionary"""
         for key, value in source.items():
             if key in target and isinstance(target[key], dict) and isinstance(value, dict):
@@ -133,15 +133,15 @@ class Config:
         """Get inference image size"""
         return int(self.config['model'].get('imgsz', 640))
         
-    def get_tracking_config(self) -> Dict[str, Any]:
+    def get_tracking_config(self) -> dict[str, Any]:
         """Get tracking configuration"""
         return self.config['tracking']
         
-    def get_visualization_config(self) -> Dict[str, Any]:
+    def get_visualization_config(self) -> dict[str, Any]:
         """Get visualization configuration"""
         return self.config['visualization']
         
-    def get_video_config(self) -> Dict[str, Any]:
+    def get_video_config(self) -> dict[str, Any]:
         """Get video configuration"""
         return self.config['video']
         
@@ -161,14 +161,14 @@ class Config:
         """Set inference image size"""
         self.config['model']['imgsz'] = int(imgsz)
         
-    def set_tracking_config(self, config: Dict[str, Any]):
+    def set_tracking_config(self, config: dict[str, Any]):
         """Set tracking configuration"""
         self._update_config(self.config['tracking'], config)
         
-    def set_visualization_config(self, config: Dict[str, Any]):
+    def set_visualization_config(self, config: dict[str, Any]):
         """Set visualization configuration"""
         self._update_config(self.config['visualization'], config)
         
-    def set_video_config(self, config: Dict[str, Any]):
+    def set_video_config(self, config: dict[str, Any]):
         """Set video configuration"""
         self._update_config(self.config['video'], config)
