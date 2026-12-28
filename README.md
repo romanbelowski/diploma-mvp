@@ -109,6 +109,50 @@ The table shows the mAP50 for each class on the clean validation split at 640 px
 | `person` | 0.073 | 21 |
 | `tank` | 0.947 | 69 |
 
+### Class-balanced YOLO11m checkpoint (v1.1.0)
+
+The [v1.1.0 release](https://github.com/romanbelowski/diploma-mvp/releases/tag/v1.1.0) provides `yolo11m_v1.1.0.pt`, a YOLO11m checkpoint trained with class-balanced multi-source data on a group-stratified, deduplicated split. `models/my_model.pt` (YOLOv8s) remains the default model for fast CPU inference and CI. Use `yolo11m_v1.1.0.pt` for higher-accuracy inference.
+
+I trained `yolo11m_v1.1.0.pt` from `yolo11m.pt` for 50 epochs at an image size of 1024 px on a Kaggle Tesla T4 GPU. The training set has 2926 images:
+
+- 1152 images from class-balanced oversampling of the 629 training images of the group-stratified split of my 778-image aerial dataset.
+- 800 curated images from VisDrone2019-DET-train.
+- 400 natural-terrain search-and-rescue person images: 200 from HERIDAL (CC BY 4.0, University of Split FESB) and 200 from SARD (University of Rijeka).
+- 574 additional aerial vehicle frames.
+
+The stratified validation split has 149 images. I compared this checkpoint with a YOLOv8s reference trained with the Kaggle v2 recipe on the same stratified split (100 epochs, 1014 training images: 629 own images and 385 VisDrone2019-DET-train images).
+
+| Model | Image size | Stratified val, mAP50 | VisDrone external, mAP50 | Mean (val + VisDrone), mAP50 | Aerial SAR person (72 images), mAP50 |
+| --- | --- | --- | --- | --- | --- |
+| YOLOv8s reference | 640 px | 0.518 | 0.704 | 0.611 | 0.078 |
+| YOLO11m v1.1.0 | 640 px | 0.586 | 0.740 | 0.663 | 0.468 |
+| YOLOv8s reference | 1024 px | 0.498 | 0.795 | 0.646 | 0.051 |
+| YOLO11m v1.1.0 | 1024 px | 0.554 | 0.803 | 0.678 | 0.518 |
+
+On the stratified validation split at 640 px, `yolo11m_v1.1.0.pt` raises mAP50 by 0.068 (from 0.518 to 0.586) and mAP50-95 by 0.033 (from 0.294 to 0.327) relative to the YOLOv8s reference. The mAP50-95 of `yolo11m_v1.1.0.pt` on this split is 0.327 at 640 px and 0.309 at 1024 px.
+
+At 640 px on the stratified validation split, per-class mAP50 rises from 0.438 to 0.628 for `car` and from 0.547 to 0.700 for `ifv`. On the aerial SAR person set, mAP50 rises from 0.078 to 0.468 at 640 px and from 0.051 to 0.518 at 1024 px, about 6 to 10 times the YOLOv8s reference.
+
+The table shows CPU latency measured with `scripts/benchmark.py --skip-pipeline` on an Intel Xeon processor (8 threads) and a 1280x720 frame:
+
+| Model | Role | 640 px, mean latency | 640 px, FPS | 1024 px, mean latency | 1024 px, FPS |
+| --- | --- | --- | --- | --- | --- |
+| `models/my_model.pt` (YOLOv8s) | Default model for fast CPU inference and CI | 43.2 ms | 23.13 | 120.9 ms | 8.27 |
+| `yolo11m_v1.1.0.pt` (YOLO11m) | Higher-accuracy release asset | 126.3 ms | 7.92 | 321.2 ms | 3.11 |
+
+To download `yolo11m_v1.1.0.pt` and check its SHA-256:
+
+```bash
+gh release download v1.1.0 -p yolo11m_v1.1.0.pt -D models
+# Alternative without the GitHub CLI:
+curl -L -o models/yolo11m_v1.1.0.pt https://github.com/romanbelowski/diploma-mvp/releases/download/v1.1.0/yolo11m_v1.1.0.pt
+
+sha256sum models/yolo11m_v1.1.0.pt
+# 2340cf223124c118af6eadbfc7f4e86b8490d25220d415f180c63866caedce4a  models/yolo11m_v1.1.0.pt
+
+python -m core.cli path/to/frame.jpg --model models/yolo11m_v1.1.0.pt
+```
+
 ### ONNX export and CPU benchmark
 
 To export `models/my_model.pt` to ONNX and benchmark PyTorch against ONNX Runtime on the CPU, install the optional export dependencies first:
