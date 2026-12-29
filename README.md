@@ -1,6 +1,6 @@
 # Vehicle Detection in Drone Footage with YOLOv8
 
-[![CI](https://github.com/romanbelowski/diploma-mvp/actions/workflows/ci.yml/badge.svg)](https://github.com/romanbelowski/diploma-mvp/actions/workflows/ci.yml)
+[![CI](https://github.com/romanhrabkov/diploma-mvp/actions/workflows/ci.yml/badge.svg)](https://github.com/romanhrabkov/diploma-mvp/actions/workflows/ci.yml)
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
@@ -79,13 +79,13 @@ The model returns these English class names. The vehicle terms follow the NATO t
 
 The repository contains one model file, `models/my_model.pt`. It is the default model. It is a YOLOv8s model with the name "Kaggle v2". Training ran for 81 epochs at an image size of 1024 px on a Kaggle Tesla T4 GPU.
 
-A second checkpoint, `yolov8m_custom.pt`, is a YOLOv8m model. It is not in the repository. It is an asset of the [v1.0.0 release](https://github.com/romanbelowski/diploma-mvp/releases/tag/v1.0.0), together with `my_model.pt`. To download the second checkpoint into `models/`, use one of these commands:
+A second checkpoint, `yolov8m_custom.pt`, is a YOLOv8m model. It is not in the repository. It is an asset of the [v1.0.0 release](https://github.com/romanhrabkov/diploma-mvp/releases/tag/v1.0.0), together with `my_model.pt`. To download the second checkpoint into `models/`, use one of these commands:
 
 ```bash
 gh release download v1.0.0 -p yolov8m_custom.pt -D models
 
 # Alternative without the GitHub CLI:
-curl -L -o models/yolov8m_custom.pt https://github.com/romanbelowski/diploma-mvp/releases/download/v1.0.0/yolov8m_custom.pt
+curl -L -o models/yolov8m_custom.pt https://github.com/romanhrabkov/diploma-mvp/releases/download/v1.0.0/yolov8m_custom.pt
 ```
 
 The default inference image size in `config.yaml` is 640 px. You can change it with the `--imgsz` option of the CLI.
@@ -111,7 +111,7 @@ The table shows the mAP50 for each class on the clean validation split at 640 px
 
 ### Class-balanced YOLO11m checkpoint (v1.1.0)
 
-The [v1.1.0 release](https://github.com/romanbelowski/diploma-mvp/releases/tag/v1.1.0) provides `yolo11m_v1.1.0.pt`, a YOLO11m checkpoint trained with class-balanced multi-source data on a group-stratified, deduplicated split. `models/my_model.pt` (YOLOv8s) remains the default model for fast CPU inference and CI. Use `yolo11m_v1.1.0.pt` for higher-accuracy inference.
+The [v1.1.0 release](https://github.com/romanhrabkov/diploma-mvp/releases/tag/v1.1.0) provides `yolo11m_v1.1.0.pt`, a YOLO11m checkpoint trained with class-balanced multi-source data on a group-stratified, deduplicated split. `models/my_model.pt` (YOLOv8s) remains the default model for fast CPU inference and CI. Use `yolo11m_v1.1.0.pt` for higher-accuracy inference.
 
 I trained `yolo11m_v1.1.0.pt` from `yolo11m.pt` for 50 epochs at an image size of 1024 px on a Kaggle Tesla T4 GPU. The training set has 2926 images:
 
@@ -145,7 +145,7 @@ To download `yolo11m_v1.1.0.pt` and check its SHA-256:
 ```bash
 gh release download v1.1.0 -p yolo11m_v1.1.0.pt -D models
 # Alternative without the GitHub CLI:
-curl -L -o models/yolo11m_v1.1.0.pt https://github.com/romanbelowski/diploma-mvp/releases/download/v1.1.0/yolo11m_v1.1.0.pt
+curl -L -o models/yolo11m_v1.1.0.pt https://github.com/romanhrabkov/diploma-mvp/releases/download/v1.1.0/yolo11m_v1.1.0.pt
 
 sha256sum models/yolo11m_v1.1.0.pt
 # 2340cf223124c118af6eadbfc7f4e86b8490d25220d415f180c63866caedce4a  models/yolo11m_v1.1.0.pt
@@ -289,7 +289,7 @@ The default inference device is the CPU. A GPU is optional.
 1. Clone the repository.
 
    ```bash
-   git clone https://github.com/romanbelowski/diploma-mvp.git
+   git clone https://github.com/romanhrabkov/diploma-mvp.git
    cd diploma-mvp
    ```
 
@@ -387,7 +387,7 @@ If your user cannot access the Docker daemon, put `sudo` before the `docker` com
 The release workflow publishes the CPU image to the GitHub Container Registry (GHCR). You can run it without a local build:
 
 ```bash
-docker run --rm ghcr.io/romanbelowski/diploma-mvp:cpu --help
+docker run --rm ghcr.io/romanhrabkov/diploma-mvp:cpu --help
 ```
 
 The image is public only after the repository and the package are public. Until then, the pull needs a login to `ghcr.io`.
@@ -525,4 +525,4 @@ This project uses the GNU Affero General Public License v3.0 (AGPL-3.0-only). I 
 
 See [LICENSE](LICENSE) for the full license text.
 
-Author: [Roman Hrabkov](https://github.com/romanbelowski)
+Author: [Roman Hrabkov](https://github.com/romanhrabkov)

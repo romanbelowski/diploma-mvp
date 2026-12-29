@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
-- YOLO11m checkpoint `yolo11m_v1.1.0.pt` as an asset of the [v1.1.0 release](https://github.com/romanbelowski/diploma-mvp/releases/tag/v1.1.0), trained with class-balanced multi-source data on a group-stratified, deduplicated split.
+- YOLO11m checkpoint `yolo11m_v1.1.0.pt` as an asset of the [v1.1.0 release](https://github.com/romanhrabkov/diploma-mvp/releases/tag/v1.1.0), trained with class-balanced multi-source data on a group-stratified, deduplicated split.
 - README subsection "Class-balanced YOLO11m checkpoint (v1.1.0)" with stratified validation, VisDrone external and aerial SAR person results, CPU latency, and download instructions for `yolo11m_v1.1.0.pt`.
 - README section "Reproducibility check" with the results of a repeated Kaggle v2 training run.
 - Dataset template `data.yaml` and training/evaluation wrappers `scripts/train.py` and `scripts/evaluate.py` with the Kaggle v2 defaults.
@@ -49,5 +49,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Moved the unused YOLOv8m checkpoint `yolov8m_custom.pt` out of the repository. Both checkpoints are assets of this release.
 - Replaced the dual non-commercial/commercial license with the GNU AGPL-3.0 license, because the project depends on Ultralytics YOLOv8 (AGPL-3.0).
 
-[1.0.0]: https://github.com/romanbelowski/diploma-mvp/releases/tag/v1.0.0
-[1.1.0]: https://github.com/romanbelowski/diploma-mvp/releases/tag/v1.1.0
+[1.0.0]: https://github.com/romanhrabkov/diploma-mvp/releases/tag/v1.0.0
+[1.1.0]: https://github.com/romanhrabkov/diploma-mvp/releases/tag/v1.1.0
