@@ -34,7 +34,7 @@ export = [
 ]
 eval = [
     "motmetrics>=1.4,<2",
-    "pandas>=2.0,<3",
+    "pandas>=2.0,<4",
 ]
 dev = [
     "PyQt6>=6.4,<7",
